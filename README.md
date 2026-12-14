@@ -1092,7 +1092,7 @@ bun run probe ./test/e2e/smoke.ts
 ```
 
 CI runs every scenario on pushes to `main` and once a week, against OpenCode 2.2.0 and the latest
-release. The overrides in `package.json` exist because opencode-drive 2.4.0 pins packages built for
+release. The overrides in `package.json` exist because opencode-drive 2.5.0 pins packages built for
 an older effect than the scenarios run on and can go once an opencode-drive release depends on the
 same effect version.
 

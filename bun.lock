@@ -10,7 +10,7 @@
         "@opencode/plugin": "2.5.1",
         "@types/bun": "1.4.4",
         "effect": "4.1.0",
-        "opencode-drive": "2.4.0",
+        "opencode-drive": "2.5.0",
         "oxlint": "1.98.0",
         "oxlint-tsgolint": "7.0.2009",
         "prettier": "3.10.3",
@@ -33,7 +33,7 @@
     "@opencode/schema@0.0.0-dev-20807": {
       "effect": "4.1.0",
     },
-    "opencode-drive@2.4.0": {
+    "opencode-drive@2.5.0": {
       "@effect/platform-node": "4.1.0",
       "@effect/platform-node-shared": "4.1.0",
     },
@@ -515,7 +515,7 @@
 
     "open": ["open@11.0.4", "", { "dependencies": { "default-browser": "^5.5.1", "define-lazy-prop": "^3.0.0", "is-in-ssh": "^1.0.0", "is-inside-container": "^1.0.0", "powershell-utils": "^0.2.1", "wsl-utils": "^1.0.0" } }, "sha512-++Zlftm0kVLPmzC06t6epuWmcRMDbI4z5P3NNX979WA/k23+NtSOynEGzsVfZwguKw2mi5umVgnBlJQMwRz4Pg=="],
 
-    "opencode-drive": ["opencode-drive@2.4.0", "", { "dependencies": { "@effect/platform-node": "4.0.1", "@effect/platform-node-shared": "4.0.1", "@napi-rs/canvas": "1.0.11", "@opencode/client": "0.0.0-dev-20807", "@types/bun": "1.4.2", "@typescript/native-preview": "7.0.0-dev.20260707.2", "@wterm/core": "0.5.4", "@wterm/ghostty": "0.5.4", "motion": "14.1.0", "playwright-core": "1.64.1" }, "peerDependencies": { "effect": "4.0.1" }, "bin": { "opencode-drive": "bin/opencode-drive" } }, "sha512-5vKJiEvCsboIGEn843lrPP5QZJZV2OhPcYsrJpt1jNHIQ5oVwbWjbSjOZyF6AJejtuFmMF/yZn+h+0z5CmVIzQ=="],
+    "opencode-drive": ["opencode-drive@2.5.0", "", { "dependencies": { "@effect/platform-node": "4.0.1", "@effect/platform-node-shared": "4.0.1", "@napi-rs/canvas": "1.0.11", "@opencode/client": "0.0.0-dev-20807", "@types/bun": "1.4.2", "@typescript/native-preview": "7.0.0-dev.20260707.2", "@wterm/core": "0.5.4", "@wterm/ghostty": "0.5.4", "motion": "14.1.0", "playwright-core": "1.64.1" }, "peerDependencies": { "effect": "4.0.1" }, "bin": { "opencode-drive": "bin/opencode-drive" } }, "sha512-j6GWCDAstfPDaNN0Kwkw884a+ZOp5wCT8uN52D22ae9l7PjH1KhHWIfYDwVMCbs9YmSbxhjd+JZt8a4sXS/bTQ=="],
 
     "oxlint": ["oxlint@1.98.0", "", { "optionalDependencies": { "@oxlint/binding-android-arm-eabi": "1.98.0", "@oxlint/binding-android-arm64": "1.98.0", "@oxlint/binding-darwin-arm64": "1.98.0", "@oxlint/binding-darwin-x64": "1.98.0", "@oxlint/binding-freebsd-x64": "1.98.0", "@oxlint/binding-linux-arm-gnueabihf": "1.98.0", "@oxlint/binding-linux-arm-musleabihf": "1.98.0", "@oxlint/binding-linux-arm64-gnu": "1.98.0", "@oxlint/binding-linux-arm64-musl": "1.98.0", "@oxlint/binding-linux-ppc64-gnu": "1.98.0", "@oxlint/binding-linux-riscv64-gnu": "1.98.0", "@oxlint/binding-linux-riscv64-musl": "1.98.0", "@oxlint/binding-linux-s390x-gnu": "1.98.0", "@oxlint/binding-linux-x64-gnu": "1.98.0", "@oxlint/binding-linux-x64-musl": "1.98.0", "@oxlint/binding-openharmony-arm64": "1.98.0", "@oxlint/binding-win32-arm64-msvc": "1.98.0", "@oxlint/binding-win32-ia32-msvc": "1.98.0", "@oxlint/binding-win32-x64-msvc": "1.98.0" }, "peerDependencies": { "oxlint-tsgolint": ">=7.0.2008", "vite-plus": "*" }, "optionalPeers": ["oxlint-tsgolint", "vite-plus"], "bin": { "oxlint": "bin/oxlint" } }, "sha512-k/3NgYWuZy5u6bTZ0vM5Wp3lFF31iu5fiUZ5VCLE6YtwOigHNg9+KNZpVTVpV5uhwloUAcwrbB5D+xpYmJ+aiQ=="],
 

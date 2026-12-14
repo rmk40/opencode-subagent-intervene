@@ -7,28 +7,34 @@ version: 2
 updates:
   # The package. Every dependency here is a dev dependency, and Dependabot's
   # bun ecosystem cannot group by dependency type. The opencode group moves
-  # the OpenCode packages and effect together, majors included, because the
-  # OpenCode packages are released in lockstep and each release pins the
-  # effect version it runs on. The dev group takes the minor and patch
+  # the OpenCode packages together, majors included, because they are
+  # released in lockstep. opencode-drive gets a group of its own, because
+  # each of its updates needs the overrides below rekeyed by hand and should
+  # not hold up other updates. The dev group takes the minor and patch
   # updates of everything else, so their majors arrive in pull requests of
   # their own. A dependency goes to the first group it matches. The
-  # exclude-patterns are kept anyway, so neither group depends on the order.
+  # exclude-patterns are kept anyway, so no group depends on the order.
+  #
+  # effect is not updated on its own. Each OpenCode release depends on one
+  # exact effect version, and a different one at the root splits effect in
+  # two and breaks the type check. In an opencode-group pull request, set
+  # effect in devDependencies to the version @opencode/plugin depends on.
   #
   # Dependabot opens no security updates for the bun ecosystem, so the audit
   # job in ci.yml and the nightly vuln-scan.yml are what catch a vulnerable
   # dependency.
   #
-  # opencode-drive 2.4.0 pins @effect/platform-node packages and an
+  # opencode-drive 2.5.0 pins @effect/platform-node packages and an
   # @opencode/client build (0.0.0-dev-20807) made for an older effect, and
   # the e2e scenarios share one effect runtime with it. So package.json's
-  # overrides give these the version of the effect above:
-  # "opencode-drive@2.4.0" > "@effect/platform-node" and
+  # overrides give these the effect version in devDependencies:
+  # "opencode-drive@2.5.0" > "@effect/platform-node" and
   # "@effect/platform-node-shared", "@opencode/protocol@0.0.0-dev-20807" >
-  # "effect", and "@opencode/schema@0.0.0-dev-20807" > "effect". Before
-  # merging an opencode-group pull request, move those overrides to its
+  # "effect" and "@opencode/schema@0.0.0-dev-20807" > "effect". Before
+  # merging an opencode-group pull request, set those overrides to the new
   # effect version and run CI's e2e job on its branch with workflow_dispatch.
   # An opencode-drive update needs the overrides rekeyed to its version, or
-  # dropped once it depends on the effect version above.
+  # dropped once it depends on the effect version in devDependencies.
   - package-ecosystem: "bun"
     directory: "/"
     schedule:
@@ -46,11 +52,15 @@ updates:
       # @types/bun describes the Bun that the workflows install with
       # bun-version, so the two move by hand together.
       - dependency-name: "@types/bun"
+      # Moves by hand with the OpenCode packages, as described above.
+      - dependency-name: "effect"
     groups:
       opencode:
         patterns:
           - "@opencode/*"
-          - "effect"
+      opencode-drive:
+        patterns:
+          - "opencode-drive"
       dev:
         update-types: ["minor", "patch"]
         patterns:
@@ -58,6 +68,7 @@ updates:
         exclude-patterns:
           - "@opencode/*"
           - "effect"
+          - "opencode-drive"
 
   # Pin every action to a commit with its version in a comment. Dependabot
   # moves both. A group covers one update type, so security updates get
