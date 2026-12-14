@@ -83,7 +83,7 @@ export class ToolWorld {
   readonly logger = new RecordingLogger();
   readonly store: MemoryStore;
   readonly messenger = new RecordingMessenger();
-  readonly switcher = new RecordingSwitcher();
+  readonly switcher = new RecordingSwitcher(this.reader);
   readonly activity = new ActivityTracker();
   readonly runState: RunStateTracker;
   readonly latch: Latch;
@@ -185,19 +185,27 @@ export class ToolWorld {
     return { output: result.output, lines: result.content.split("\n") };
   }
 
-  async send(sessionID: string, message = "hello") {
+  /** `wakeIdle` turns on waking an idle subagent the caller launched. */
+  async send(
+    sessionID: string,
+    message = "hello",
+    options: { readonly wakeIdle?: boolean } = {},
+  ) {
     const result = await this.drive(
-      sendTool({
-        reader: this.reader,
-        messenger: this.messenger,
-        switcher: this.switcher,
-        assertSubagent: async () => {},
-        latch: this.latch,
-        runState: this.runState,
-        clock: this.clock,
-        activity: this.activity,
-        logger: this.logger,
-      }).execute(
+      sendTool(
+        {
+          reader: this.reader,
+          messenger: this.messenger,
+          switcher: this.switcher,
+          assertSubagent: async () => {},
+          latch: this.latch,
+          runState: this.runState,
+          clock: this.clock,
+          activity: this.activity,
+          logger: this.logger,
+        },
+        options,
+      ).execute(
         { sessionID, message },
         toolContext("send", new AbortController().signal),
       ),

@@ -16,7 +16,7 @@ import { renderStopNote } from "@/core/sanitize";
 import { DEFAULT_STALL_NOTICE_MS, StallNotices } from "@/core/stall";
 import { DEFAULT_SETTLE_MS } from "@/core/stop";
 import { consume } from "@/events";
-import { consoleLogger, createHost } from "@/host";
+import { consoleLogger, createHost, reportsPluginRuns } from "@/host";
 import { contextCompactTool } from "@/tools/context-compact";
 import { contextNotesTool } from "@/tools/context-notes";
 import { contextStatusTool } from "@/tools/context-status";
@@ -269,6 +269,9 @@ export default Plugin.define({
     const logger = consoleLogger();
     const settings = parseOptions(ctx.options, logger);
     const host = createHost(ctx, logger);
+    // A message wakes an idle subagent only where the woken run's result reaches the parent. A
+    // context without `app`, such as a partial one built for tests, counts as an unknown version.
+    const wakeIdle = reportsPluginRuns(ctx.app?.version);
     const activity = new ActivityTracker();
     const runState = new RunStateTracker(
       {
@@ -475,7 +478,7 @@ export default Plugin.define({
                 activity,
                 logger,
               },
-              { latch: settings.latch },
+              { latch: settings.latch, wakeIdle },
             ),
           );
           editor.add(

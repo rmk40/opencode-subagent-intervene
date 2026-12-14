@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import type { Plugin } from "@opencode/plugin";
 import plugin from "@/index";
+import { DESCRIPTION, WAKE_DESCRIPTION } from "@/tools/send";
 import { flush, inboxEnqueued } from "./fixtures";
 
 type Hook = (event: { readonly sessionID: string }) => unknown;
 
 interface AddedTool {
   readonly name: string;
+  readonly description: string;
   readonly options?: { readonly namespace?: string };
 }
 
@@ -23,20 +25,26 @@ const SUBAGENT_TOOLS = [
  * records and fails every read but the startup scan; reading a session fails. The event stream
  * delivers one event, so the latch has seen the stream, and stays open until cleanup. Tool
  * transforms run against an editor that records each added tool by its effective name
- * (`namespace.name` for a namespaced tool) and each declared namespace.
+ * (`namespace.name` for a namespaced tool), with its description, and each declared namespace.
+ * `app` is the host's identity; without it the context has none.
  */
-function fakeContext(options: Readonly<Record<string, unknown>>) {
+function fakeContext(
+  options: Readonly<Record<string, unknown>>,
+  app?: { readonly name: string; readonly version: string },
+) {
   const hooks = new Map<string, Hook>();
   const toolHooks = new Set<string>();
   const tools: string[] = [];
+  const descriptions = new Map<string, string>();
   const namespaces: string[] = [];
   const registration = { dispose: async () => {} };
   const editor = {
     add: (tool: AddedTool) => {
       const namespace = tool.options?.namespace;
-      tools.push(
-        namespace === undefined ? tool.name : `${namespace}.${tool.name}`,
-      );
+      const name =
+        namespace === undefined ? tool.name : `${namespace}.${tool.name}`;
+      tools.push(name);
+      descriptions.set(name, tool.description);
     },
     namespace: (namespace: { readonly name: string }) => {
       namespaces.push(namespace.name);
@@ -44,6 +52,7 @@ function fakeContext(options: Readonly<Record<string, unknown>>) {
   };
   const ctx = {
     options,
+    ...(app === undefined ? {} : { app }),
     session: {
       wait: async () => {},
       get: async () => {
@@ -90,18 +99,24 @@ function fakeContext(options: Readonly<Record<string, unknown>>) {
     hooks,
     toolHooks,
     tools,
+    descriptions,
     namespaces,
   };
 }
 
-async function load(options: Readonly<Record<string, unknown>>) {
-  const { ctx, hooks, toolHooks, tools, namespaces } = fakeContext(options);
+async function load(
+  options: Readonly<Record<string, unknown>>,
+  app?: { readonly name: string; readonly version: string },
+) {
+  const { ctx, hooks, toolHooks, tools, descriptions, namespaces } =
+    fakeContext(options, app);
   const cleanup = await plugin.setup(ctx);
   await flush();
   return {
     hooks,
     toolHooks,
     tools,
+    descriptions,
     namespaces,
     unload: async () => {
       if (typeof cleanup === "function") await cleanup();
@@ -188,6 +203,33 @@ describe("the tools the plugin registers", () => {
     });
     expect(tools.toSorted()).toEqual(SUBAGENT_TOOLS);
     expect(namespaces).toEqual(["subagents"]);
+    await unload();
+  });
+});
+
+describe("the subagent_send description", () => {
+  test.each<[string, string | undefined, string]>([
+    [
+      "says a message wakes an idle subagent on OpenCode 2.3",
+      "2.3.0",
+      WAKE_DESCRIPTION,
+    ],
+    [
+      "says to continue an idle subagent instead on OpenCode 2.2",
+      "2.2.0",
+      DESCRIPTION,
+    ],
+    [
+      "says to continue an idle subagent instead when the host gives no version",
+      undefined,
+      DESCRIPTION,
+    ],
+  ])("%s", async (_, version, description) => {
+    const { descriptions, unload } = await load(
+      {},
+      version === undefined ? undefined : { name: "cli", version },
+    );
+    expect(descriptions.get("subagent_send")).toBe(description);
     await unload();
   });
 });
