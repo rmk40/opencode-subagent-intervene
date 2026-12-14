@@ -22,6 +22,8 @@ import { pathToFileURL } from "node:url";
 import { command } from "./check-audit.mjs";
 
 const REGISTRY = "https://registry.npmjs.org";
+/** A package name npm accepts for a new package: lowercase, optionally scoped. */
+const NPM_NAME = /^(?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u;
 const DEFAULT_BASELINE = ".github/provenance-baseline.txt";
 const SLSA_PROVENANCE = "https://slsa.dev/provenance/";
 const EXIT_TOOL_ERROR = 2;
@@ -90,7 +92,15 @@ export function findUnpublishedBaseline(packument, baseline) {
  * query fails or the answer has no versions object.
  */
 async function fetchPackument(name) {
-  const url = `${REGISTRY}/${encodeURIComponent(name).replace(/^%40/u, "@")}`;
+  // The name comes from package.json or the command line, so only a name npm
+  // could publish goes into the registry URL.
+  const valid = NPM_NAME.exec(name);
+  if (!valid) {
+    throw new ProvenanceToolError(
+      `${JSON.stringify(name)} is not a valid npm package name`,
+    );
+  }
+  const url = `${REGISTRY}/${valid[0].replace("/", "%2F")}`;
   let response;
   try {
     response = await fetch(url, { headers: { accept: "application/json" } });

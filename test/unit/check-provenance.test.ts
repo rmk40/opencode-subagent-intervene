@@ -487,6 +487,32 @@ describe("check-provenance.mjs CLI", () => {
       });
     }
 
+    const invalidNames: ReadonlyArray<readonly [string, string]> = [
+      ["uppercase letters", "Pkg-Under-Test"],
+      ["a space", "pkg under test"],
+      ["a leading dot", ".pkg"],
+      ["a path", "../x"],
+      ["a scope with an empty name", "@scope/"],
+    ];
+
+    for (const [what, name] of invalidNames) {
+      const message = `${JSON.stringify(name)} is not a valid npm package name`;
+
+      test(`exits 2 without querying the registry for a name argument with ${what}`, () => {
+        const result = run([name]);
+        expect(result.status).toBe(2);
+        expect(couldNotRun(result.stdout)).toEqual([message]);
+        expect(result.requests).toEqual([]);
+      });
+
+      test(`exits 2 without querying the registry for a package.json name with ${what}`, () => {
+        const result = run([], { packageJson: { name } });
+        expect(result.status).toBe(2);
+        expect(couldNotRun(result.stdout)).toEqual([message]);
+        expect(result.requests).toEqual([]);
+      });
+    }
+
     test("exits 2 without querying the registry when the baseline file cannot be read", () => {
       const result = run([], {
         directories: [".github/provenance-baseline.txt"],

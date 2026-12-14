@@ -784,7 +784,7 @@ describe("checkAudit", () => {
       for (const row of rows) expect(tableCells(row)).toHaveLength(4);
       const [, , packages = "", shownTitle = ""] = tableCells(rows[2] ?? "");
       expect(rendered(packages)).toBe("evil|pkg");
-      expect(rendered(shownTitle)).toBe(title.replace("\n", " "));
+      expect(rendered(shownTitle)).toBe(title.replaceAll("\n", " "));
       expect(hasUnescaped(shownTitle, "[]()<>*|")).toBe(false);
     });
 
