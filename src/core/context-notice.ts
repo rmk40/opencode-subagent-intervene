@@ -57,8 +57,11 @@ export class ContextNotices {
   /** Shares concurrent callbacks from one assistant step and never changes their tool results. */
   afterTool(event: ContextToolCompletion): Promise<void> {
     if (
-      this.disposed || event.status !== "completed" || event.tool === COMPACT_TOOL_NAME
-    ) return Promise.resolve();
+      this.disposed ||
+      event.status !== "completed" ||
+      event.tool === COMPACT_TOOL_NAME
+    )
+      return Promise.resolve();
     const key = JSON.stringify([event.sessionID, event.messageID]);
     const pending = this.inFlight.get(key);
     if (pending !== undefined) return pending;
@@ -84,14 +87,21 @@ export class ContextNotices {
   private async evaluate(event: ContextToolCompletion): Promise<void> {
     const threshold =
       this.options.warningPercent ?? DEFAULT_CONTEXT_WARNING_PERCENT;
-    const { session, messages, usage } = await readContextUsage(this.deps, event, {
-      warningPercent: threshold,
-      compactionBuffer: this.options.compactionBuffer,
-    });
+    const { session, messages, usage } = await readContextUsage(
+      this.deps,
+      event,
+      {
+        warningPercent: threshold,
+        compactionBuffer: this.options.compactionBuffer,
+      },
+    );
     if (
-      this.disposed || session.revert !== undefined ||
-      usage.status !== "available" || usage.model === undefined
-    ) return;
+      this.disposed ||
+      session.revert !== undefined ||
+      usage.status !== "available" ||
+      usage.model === undefined
+    )
+      return;
     const milestone = reachedMilestone(usage.reportedWindowPercent, threshold);
     if (milestone === undefined || usage.measurement === undefined) return;
     const key: ContextWarningKey = {
@@ -105,8 +115,9 @@ export class ContextNotices {
     if (highestDeliveredMilestone(messages, key) >= milestone) return;
     if (
       this.deps.latch !== undefined &&
-      await this.deps.latch.isActive(event.sessionID)
-    ) return;
+      (await this.deps.latch.isActive(event.sessionID))
+    )
+      return;
     if (this.disposed) return;
     await this.deps.messenger.synthetic({
       sessionID: event.sessionID,
@@ -135,7 +146,11 @@ export function reachedMilestone(
   percent: number | undefined,
   threshold: number,
 ): number | undefined {
-  if (percent === undefined || !Number.isFinite(percent) || percent < threshold) {
+  if (
+    percent === undefined ||
+    !Number.isFinite(percent) ||
+    percent < threshold
+  ) {
     return undefined;
   }
   for (let milestone = 100; milestone >= 80; milestone -= 5) {
@@ -146,9 +161,10 @@ export function reachedMilestone(
   const [coefficient = "0", exponent] = String(threshold).split("e-");
   const [whole = "0", fraction = ""] = coefficient.split(".");
   const integer = exponent === undefined ? Number(whole) : 0;
-  const decimals = exponent === undefined
-    ? fraction
-    : "0".repeat(Number(exponent) - 1) + coefficient.replace(".", "");
+  const decimals =
+    exponent === undefined
+      ? fraction
+      : "0".repeat(Number(exponent) - 1) + coefficient.replace(".", "");
   for (let offset = 70; offset > 0; offset -= 10) {
     const milestone = Number(`${integer + offset}.${decimals}`);
     if (milestone < 80 && percent >= milestone) return milestone;
@@ -159,10 +175,16 @@ export function reachedMilestone(
 /** Uses a separate marker and key space from prompt notices and self-compaction admissions. */
 export function contextWarningID(key: ContextWarningKey): string {
   const digest = createHash("sha256")
-    .update(JSON.stringify([
-      key.sessionID, key.epoch, key.providerID, key.modelID,
-      key.threshold, key.milestone,
-    ]))
+    .update(
+      JSON.stringify([
+        key.sessionID,
+        key.epoch,
+        key.providerID,
+        key.modelID,
+        key.threshold,
+        key.milestone,
+      ]),
+    )
     .digest("hex");
   return `msg_${PLUGIN_ID}_context_warning_${digest}`;
 }
@@ -178,11 +200,14 @@ function highestDeliveredMilestone(
     if (
       metadata?.plugin !== PLUGIN_ID ||
       metadata.kind !== CONTEXT_NOTICE_KIND ||
-      metadata.sessionID !== key.sessionID || metadata.epoch !== key.epoch ||
-      metadata.providerID !== key.providerID || metadata.modelID !== key.modelID ||
+      metadata.sessionID !== key.sessionID ||
+      metadata.epoch !== key.epoch ||
+      metadata.providerID !== key.providerID ||
+      metadata.modelID !== key.modelID ||
       metadata.threshold !== String(key.threshold) ||
       typeof metadata.milestone !== "string"
-    ) continue;
+    )
+      continue;
     const milestone = Number(metadata.milestone);
     if (Number.isFinite(milestone) && milestone > highest && milestone <= 100) {
       highest = milestone;
@@ -192,11 +217,14 @@ function highestDeliveredMilestone(
 }
 
 export function renderContextWarning(usage: ContextUsage): string {
-  const epoch = usage.completedCompactionID === undefined
-    ? "initial context (no completed compaction)"
-    : `after compaction ${usage.completedCompactionID}`;
-  const model = usage.model === undefined
-    ? "model unknown" : `${usage.model.providerID}/${usage.model.id}`;
+  const epoch =
+    usage.completedCompactionID === undefined
+      ? "initial context (no completed compaction)"
+      : `after compaction ${usage.completedCompactionID}`;
+  const model =
+    usage.model === undefined
+      ? "model unknown"
+      : `${usage.model.providerID}/${usage.model.id}`;
   return [
     renderMeasurement(usage),
     ...renderAutoCompactionEstimate(usage),

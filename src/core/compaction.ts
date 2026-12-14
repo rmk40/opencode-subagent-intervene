@@ -7,6 +7,7 @@ import {
   type SessionID,
   type SessionMessenger,
 } from "@/core/ports";
+import { codePointCount } from "@/core/text";
 
 export const COMPACT_TOOL_NAME = "context_compact";
 export const HANDOFF_MAX_CODE_POINTS = 16_000;
@@ -48,7 +49,7 @@ export async function requestSelfCompaction(
   handoff?: string,
 ): Promise<SelfCompactionResult> {
   if (handoff !== undefined) {
-    const length = [...handoff].length;
+    const length = codePointCount(handoff);
     if (length < 1) {
       throw new CompactionError(
         `handoff is empty; pass 1 to ${formatCount(HANDOFF_MAX_CODE_POINTS)} characters or omit it. Nothing was requested.`,
@@ -73,14 +74,18 @@ export async function requestSelfCompaction(
       delivery: "steer",
     });
   } catch (error) {
-    throw new CompactionError(`Compaction admission failed. ${errorMessage(error)}`);
+    throw new CompactionError(
+      `Compaction admission failed. ${errorMessage(error)}`,
+    );
   }
 
   let notes: SelfCompactionResult["handoff"] = { status: "omitted" };
   if (handoff !== undefined) {
     try {
       if (call.signal.aborted) {
-        throw new Error("The call was cancelled before the notes could be stored.");
+        throw new Error(
+          "The call was cancelled before the notes could be stored.",
+        );
       }
       const message = await deps.messenger.synthetic({
         sessionID: call.sessionID,
@@ -101,16 +106,18 @@ export async function requestSelfCompaction(
     }
   }
 
-  const scheduling = admission.delivery === "queue"
-    ? "The existing request remains queued and waits for a queue boundary. It was not upgraded to steered delivery."
-    : "Compaction normally runs at the next step boundary after all current tool calls settle. A pending location move can delay it.";
-  const note = notes.status === "failed"
-    ? `Compaction is already requested, but the notes were not stored. ${notes.error} Do not repeat the whole operation just to store the notes.`
-    : notes.status === "omitted"
-      ? "No handoff notes were supplied."
-      : admission.delivery === "queue"
-        ? "The notes are steered and can arrive before the queued compaction, which may summarize them. A pending location move can delay delivery."
-        : "The steered notes normally arrive after the compaction checkpoint. They have ordinary context priority and later compactions can summarize them.";
+  const scheduling =
+    admission.delivery === "queue"
+      ? "The existing request remains queued and waits for a queue boundary. It was not upgraded to steered delivery."
+      : "Compaction normally runs at the next step boundary after all current tool calls settle. A pending location move can delay it.";
+  const note =
+    notes.status === "failed"
+      ? `Compaction is already requested, but the notes were not stored. ${notes.error} Do not repeat the whole operation just to store the notes.`
+      : notes.status === "omitted"
+        ? "No handoff notes were supplied."
+        : admission.delivery === "queue"
+          ? "The notes are steered and can arrive before the queued compaction, which may summarize them. A pending location move can delay delivery."
+          : "The steered notes normally arrive after the compaction checkpoint. They have ordinary context priority and later compactions can summarize them.";
   return {
     ...admission,
     sessionID: call.sessionID,

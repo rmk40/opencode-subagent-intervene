@@ -11,7 +11,7 @@ import { renderParentMessage } from "@/core/send";
 import { renderStallNotice } from "@/core/stall";
 
 function codePoints(text: string): number {
-  return [...text].length;
+  return Array.from(text).length;
 }
 
 describe("sanitizeReason", () => {
@@ -129,9 +129,9 @@ describe("sanitizeText", () => {
   test.each(["text", "attribute"] as const)(
     "in %s mode strips control and invisible format characters",
     (mode) => {
-      expect(sanitizeText("a\u0000b\u200Bc\u202Ed\uFEFFe", 100, mode).text).toBe(
-        "abcde",
-      );
+      expect(
+        sanitizeText("a\u0000b\u200Bc\u202Ed\uFEFFe", 100, mode).text,
+      ).toBe("abcde");
     },
   );
 

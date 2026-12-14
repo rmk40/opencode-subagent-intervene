@@ -260,7 +260,9 @@ describe("a running subagent that shows no progress", () => {
     await world.elapse(THRESHOLD + MINUTE);
     expect(world.notices()).toHaveLength(1);
     expect(world.control.interrupts).toEqual([]);
-    expect(world.messenger.posts.map((post) => post.sessionID)).toEqual([PARENT]);
+    expect(world.messenger.posts.map((post) => post.sessionID)).toEqual([
+      PARENT,
+    ]);
   });
 
   test("in a root session is reported to nobody", async () => {
@@ -268,19 +270,27 @@ describe("a running subagent that shows no progress", () => {
     world.feed(executionStarted(ROOT, START));
     await world.elapse(THRESHOLD + MINUTE);
     expect(
-      world.messenger.posts.filter((post) => post.metadata["sessionID"] === ROOT),
+      world.messenger.posts.filter(
+        (post) => post.metadata["sessionID"] === ROOT,
+      ),
     ).toEqual([]);
   });
 });
 
 describe("a subagent that is not silent", () => {
   const BUSY: ReadonlyArray<readonly [string, (world: World) => void]> = [
-    ["has a tool call running", (world) => world.feed(toolCalled(CHILD, "call_1", START))],
+    [
+      "has a tool call running",
+      (world) => world.feed(toolCalled(CHILD, "call_1", START)),
+    ],
     [
       "is streaming a tool call's input",
       (world) => world.feed(toolInputStarted(CHILD, "call_1", START)),
     ],
-    ["has a permission prompt open", (world) => world.feed(permissionAsked(CHILD, "per_1"))],
+    [
+      "has a permission prompt open",
+      (world) => world.feed(permissionAsked(CHILD, "per_1")),
+    ],
     ["has a question open", (world) => world.feed(formCreated(CHILD, "frm_1"))],
   ];
 
@@ -295,7 +305,9 @@ describe("a subagent that is not silent", () => {
     const world = new World();
     world.feed(toolCalled(CHILD, "call_1", START));
     await world.elapse(THRESHOLD * 2);
-    world.feed(toolFinished("session.tool.success", CHILD, "call_1", world.clock.now()));
+    world.feed(
+      toolFinished("session.tool.success", CHILD, "call_1", world.clock.now()),
+    );
     await world.elapse(THRESHOLD - 1);
     expect(world.notices()).toEqual([]);
     await world.elapse(MINUTE);
@@ -430,7 +442,9 @@ describe("the check before posting", () => {
     world.control.waitIdleImpl = () => {
       world.control.waitIdleImpl = () => new Promise(() => {});
       world.feed(
-        toolProgressed(PARENT, "call_1", world.clock.now(), { sessionID: CHILD }),
+        toolProgressed(PARENT, "call_1", world.clock.now(), {
+          sessionID: CHILD,
+        }),
       );
       return new Promise(() => {});
     };
@@ -537,7 +551,9 @@ describe("a parent waiting on the subagent in the foreground", () => {
     world.feed(toolProgressed(PARENT, "call_1", START, { sessionID: CHILD }));
     await world.elapse(THRESHOLD * 2);
     expect(world.notices()).toEqual([]);
-    world.feed(toolFinished("session.tool.success", PARENT, "call_1", world.clock.now()));
+    world.feed(
+      toolFinished("session.tool.success", PARENT, "call_1", world.clock.now()),
+    );
     await world.elapse(MINUTE);
     expect(world.notices()).toHaveLength(1);
   });
@@ -546,7 +562,9 @@ describe("a parent waiting on the subagent in the foreground", () => {
     const world = new World();
     world.reader.put(sessionInfo("ses_other", PARENT));
     world.feed(executionStarted("ses_other", START));
-    world.feed(toolProgressed(PARENT, "call_1", START, { sessionID: "ses_other" }));
+    world.feed(
+      toolProgressed(PARENT, "call_1", START, { sessionID: "ses_other" }),
+    );
     await world.elapse(THRESHOLD + MINUTE);
     expect(world.notices()).toHaveLength(1);
   });
@@ -613,7 +631,10 @@ describe("gaps in the event stream", () => {
   const call = tool("shell", completed());
   /** One assistant message whose last part, a tool call, completed at `at`. */
   const completedAt = (at: number): SessionMessageInfo[] => [
-    { ...latest, content: [{ ...call, time: { ...call.time, completed: at } }] },
+    {
+      ...latest,
+      content: [{ ...call, time: { ...call.time, completed: at } }],
+    },
   ];
   const STORED_PROGRESS: ReadonlyArray<
     readonly [string, (world: World) => void, (world: World) => void]
@@ -625,7 +646,8 @@ describe("gaps in the event stream", () => {
         world.reader.put(childInfo({ busy: START }));
         world.reader.contexts.set(CHILD, [latest]);
       },
-      (world) => world.reader.contexts.set(CHILD, [latest, assistant([text("More.")])]),
+      (world) =>
+        world.reader.contexts.set(CHILD, [latest, assistant([text("More.")])]),
     ],
     [
       "a part added to the latest message",
@@ -638,7 +660,8 @@ describe("gaps in the event stream", () => {
     [
       "a later time on the latest message's last part",
       (world) => world.reader.contexts.set(CHILD, completedAt(START + 1)),
-      (world) => world.reader.contexts.set(CHILD, completedAt(START + 12 * MINUTE)),
+      (world) =>
+        world.reader.contexts.set(CHILD, completedAt(START + 12 * MINUTE)),
     ],
     [
       "a new run's recorded start",
@@ -689,13 +712,21 @@ describe("what a subagent carried across a gap is checked for before its notice"
   > = [
     [
       "a tool call running",
-      (world) => world.reader.contexts.set(CHILD, [assistant([tool("shell", running())])]),
-      (world) => world.reader.contexts.set(CHILD, [assistant([tool("shell", completed())])]),
+      (world) =>
+        world.reader.contexts.set(CHILD, [
+          assistant([tool("shell", running())]),
+        ]),
+      (world) =>
+        world.reader.contexts.set(CHILD, [
+          assistant([tool("shell", completed())]),
+        ]),
     ],
     [
       "a retry pending",
-      (world) => world.reader.contexts.set(CHILD, [retrying(START + 10 * THRESHOLD)]),
-      (world) => world.reader.contexts.set(CHILD, [assistant([text("Working.")])]),
+      (world) =>
+        world.reader.contexts.set(CHILD, [retrying(START + 10 * THRESHOLD)]),
+      (world) =>
+        world.reader.contexts.set(CHILD, [assistant([text("Working.")])]),
     ],
     [
       "a permission prompt open in this project",
@@ -714,9 +745,9 @@ describe("what a subagent carried across a gap is checked for before its notice"
       expect(world.notices()).toEqual([]);
       release(world);
       await world.elapse(MINUTE);
-      expect(world.notices().map((notice) => notice.metadata["stall"])).toEqual([
-        "no-progress",
-      ]);
+      expect(world.notices().map((notice) => notice.metadata["stall"])).toEqual(
+        ["no-progress"],
+      );
     },
   );
 
@@ -849,19 +880,22 @@ describe("what a subagent carried across a gap is checked for before its notice"
 
 describe("which notice a subagent carried across a gap gets", () => {
   test.each([
-    ["storage records its run's start and end", { busy: START, idle: START + 6 * MINUTE }],
-    ["the host records no run start and storage records its end", { idle: START + 6 * MINUTE }],
-  ] as const)(
-    "none when OpenCode reports it idle and %s",
-    async (_, times) => {
-      const world = new World();
-      world.control.waitIdleImpl = async () => {};
-      world.reader.put(childInfo(times));
-      await world.gapAfter(5 * MINUTE);
-      await world.elapse(3 * THRESHOLD);
-      expect(world.notices()).toEqual([]);
-    },
-  );
+    [
+      "storage records its run's start and end",
+      { busy: START, idle: START + 6 * MINUTE },
+    ],
+    [
+      "the host records no run start and storage records its end",
+      { idle: START + 6 * MINUTE },
+    ],
+  ] as const)("none when OpenCode reports it idle and %s", async (_, times) => {
+    const world = new World();
+    world.control.waitIdleImpl = async () => {};
+    world.reader.put(childInfo(times));
+    await world.gapAfter(5 * MINUTE);
+    await world.elapse(3 * THRESHOLD);
+    expect(world.notices()).toEqual([]);
+  });
 
   test("no-recorded-end when storage records a start later than its last end and OpenCode reports it idle", async () => {
     const world = new World();
@@ -956,9 +990,9 @@ describe("stallNoticeID", () => {
   });
 
   test("differs between two executions with the same stored messages, by their stored start", () => {
-    expect(stallNoticeID("no-progress", childInfo({ busy: 10 }), messages)).not.toBe(
-      stallNoticeID("no-progress", childInfo({ busy: 20 }), messages),
-    );
+    expect(
+      stallNoticeID("no-progress", childInfo({ busy: 10 }), messages),
+    ).not.toBe(stallNoticeID("no-progress", childInfo({ busy: 20 }), messages));
   });
 
   test("differs once the latest assistant message gains a part", () => {
@@ -974,7 +1008,10 @@ describe("stallNoticeID", () => {
     const call = tool("shell", completed());
     const latest = assistant([call]);
     const completedAt = (at: number): SessionMessageInfo[] => [
-      { ...latest, content: [{ ...call, time: { ...call.time, completed: at } }] },
+      {
+        ...latest,
+        content: [{ ...call, time: { ...call.time, completed: at } }],
+      },
     ];
     expect(stallNoticeID("no-progress", info, completedAt(100))).not.toBe(
       stallNoticeID("no-progress", info, completedAt(200)),

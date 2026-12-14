@@ -149,6 +149,7 @@ describe("parseOptions", () => {
     (option, value) => {
       const { settings, warnings } = parse({ [option]: value });
       expect(settings).toEqual(DEFAULT_SETTINGS);
+      // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types asymmetric matchers such as expect.stringContaining as any
       expect(warnings).toEqual([expect.stringContaining(option)]);
     },
   );
@@ -156,6 +157,7 @@ describe("parseOptions", () => {
   test("ignores an unknown option with a warning", () => {
     const { settings, warnings } = parse({ latchTtl: 5 });
     expect(settings).toEqual(DEFAULT_SETTINGS);
+    // oxlint-disable-next-line typescript/no-unsafe-argument -- bun:test types asymmetric matchers such as expect.stringContaining as any
     expect(warnings).toEqual([expect.stringContaining("latchTtl")]);
   });
 

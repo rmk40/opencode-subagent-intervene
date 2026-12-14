@@ -24,7 +24,7 @@ const ELLIPSIS = "\u2026";
 const SMILE = "\u{1F600}";
 
 function codePoints(value: string): number {
-  return [...value].length;
+  return Array.from(value).length;
 }
 
 /** Code points of every string in a summary. */

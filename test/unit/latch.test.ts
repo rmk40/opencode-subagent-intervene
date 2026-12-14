@@ -350,18 +350,32 @@ describe("self-compaction under a parent stop", () => {
     async (delivery) => {
       const { latch, store, control, clock, logger } = setup();
       await latch.add("s", stop());
-      const observer = new Latch({ store, control, clock, logger, renderNote: () => "" });
+      const observer = new Latch({
+        store,
+        control,
+        clock,
+        logger,
+        renderNote: () => "",
+      });
       const admission = deferred<CompactionAdmission>();
       const eventHandled = deferred<void>();
-      const pending = requestSelfCompaction({
-        compactor: { compact: async (input) => {
-          const event = inboxEnqueued("s", "compaction", NOW, delivery);
-          await observer.onEvent({ ...event, data: { ...event.data, inboxID: input.id } });
-          eventHandled.resolve();
-          return admission.promise;
-        } },
-        messenger: new RecordingMessenger(),
-      }, { sessionID: "s", signal: new AbortController().signal });
+      const pending = requestSelfCompaction(
+        {
+          compactor: {
+            compact: async (input) => {
+              const event = inboxEnqueued("s", "compaction", NOW, delivery);
+              await observer.onEvent({
+                ...event,
+                data: { ...event.data, inboxID: input.id },
+              });
+              eventHandled.resolve();
+              return admission.promise;
+            },
+          },
+          messenger: new RecordingMessenger(),
+        },
+        { sessionID: "s", signal: new AbortController().signal },
+      );
       await eventHandled.promise;
       expect(await latch.isActive("s", "g1")).toBe(true);
       expect(store.data.has("lift/s/g1")).toBe(false);
@@ -378,7 +392,10 @@ describe("self-compaction under a parent stop", () => {
     await latch.add("s", stop());
     const id = selfCompactionID();
     const admission = inboxEnqueued("s", "compaction", NOW, "queue");
-    await latch.onEvent({ ...admission, data: { ...admission.data, inboxID: id } });
+    await latch.onEvent({
+      ...admission,
+      data: { ...admission.data, inboxID: id },
+    });
     expect(await latch.isActive("s")).toBe(true);
     const change = deliveryChanged("s", "steer", NOW + 1);
     await latch.onEvent({ ...change, data: { ...change.data, inboxID: id } });
@@ -389,7 +406,13 @@ describe("self-compaction under a parent stop", () => {
     const { latch } = setup();
     await latch.add("s", stop());
     const admission = inboxEnqueued("s", "compaction", NOW);
-    await latch.onEvent({ ...admission, data: { ...admission.data, inboxID: "msg_external_subagent-intervene_self_compaction_id" } });
+    await latch.onEvent({
+      ...admission,
+      data: {
+        ...admission.data,
+        inboxID: "msg_external_subagent-intervene_self_compaction_id",
+      },
+    });
     expect(await latch.isActive("s")).toBe(false);
   });
 
@@ -397,14 +420,22 @@ describe("self-compaction under a parent stop", () => {
     const { latch } = setup();
     await latch.add("s", stop());
     const external = "msg_external_pending";
-    const result = await requestSelfCompaction({
-      compactor: { compact: async () => ({ id: external, delivery: "queue" }) },
-      messenger: new RecordingMessenger(),
-    }, { sessionID: "s", signal: new AbortController().signal });
+    const result = await requestSelfCompaction(
+      {
+        compactor: {
+          compact: async () => ({ id: external, delivery: "queue" }),
+        },
+        messenger: new RecordingMessenger(),
+      },
+      { sessionID: "s", signal: new AbortController().signal },
+    );
     expect(result.id).toBe(external);
     expect(await latch.isActive("s")).toBe(true);
     const event = inboxEnqueued("s", "compaction", NOW);
-    await latch.onEvent({ ...event, data: { ...event.data, inboxID: external } });
+    await latch.onEvent({
+      ...event,
+      data: { ...event.data, inboxID: external },
+    });
     expect(await latch.isActive("s")).toBe(false);
   });
 });

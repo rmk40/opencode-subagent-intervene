@@ -101,7 +101,9 @@ function renderSuggestions(
   pool: SuggestionPool,
 ): string[] {
   if (pool.failed === true) {
-    return ["Your subagents couldn't be read, so no close matches were looked up."];
+    return [
+      "Your subagents couldn't be read, so no close matches were looked up.",
+    ];
   }
   const { complete } = pool;
   const lines =
@@ -125,7 +127,10 @@ function renderSuggestions(
 }
 
 /** `idle, its last run recorded no end` for such a session, otherwise the state. */
-export function renderRunState(state: RunState, noRecordedEnd: boolean): string {
+export function renderRunState(
+  state: RunState,
+  noRecordedEnd: boolean,
+): string {
   return noRecordedEnd ? `${state}, its last run recorded no end` : state;
 }
 
@@ -188,7 +193,11 @@ export function displayedState(
       };
     }
   }
-  return { state: observation.state, source: observation.source, noRecordedEnd };
+  return {
+    state: observation.state,
+    source: observation.source,
+    noRecordedEnd,
+  };
 }
 
 /**

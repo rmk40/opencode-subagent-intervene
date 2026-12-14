@@ -33,8 +33,6 @@ const dir = runDir("notice-disabled");
 const DELAY_MS = 1000;
 
 type ReplyInput = Parameters<OpenCode["permission"]["reply"]>[0];
-type FormListInput = Parameters<OpenCode["session"]["form"]["list"]>[0];
-type FormReplyInput = Parameters<OpenCode["session"]["form"]["reply"]>[0];
 
 if (!existsSync(join(REPO_ROOT, "dist", "index.js")))
   throw new Error("dist/index.js is missing; run `bun run build` first");
@@ -156,7 +154,7 @@ export default OpenCodeDriver.use(
             (
               await Effect.runPromise(
                 opencode.session.form
-                  .list({ sessionID: childQ as FormListInput["sessionID"] })
+                  .list({ sessionID: childQ })
                   .pipe(Effect.orDie),
               )
             )[0],
@@ -169,8 +167,8 @@ export default OpenCodeDriver.use(
       const startsWhileQ = parentStarts(openQ, closeQ);
       yield* opencode.session.form
         .reply({
-          sessionID: childQ as FormReplyInput["sessionID"],
-          formID: form.id as FormReplyInput["formID"],
+          sessionID: childQ,
+          formID: form.id,
           answer: { q0: "Yes" },
         })
         .pipe(Effect.orDie);

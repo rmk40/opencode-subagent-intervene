@@ -86,7 +86,10 @@ export interface StallNoticeDeps {
    * `pendingPermissions` is read only for a session carried across a gap. It sees only the
    * instance's own location.
    */
-  readonly reader: Pick<SessionReader, "get" | "context" | "pendingPermissions">;
+  readonly reader: Pick<
+    SessionReader,
+    "get" | "context" | "pendingPermissions"
+  >;
   readonly messenger: SessionMessenger;
   /** Without it, stop latches are not checked. */
   readonly latch?: Pick<Latch, "isActive">;
@@ -130,7 +133,6 @@ interface Deferred extends EpisodeMark {
   /** The episode is not checked again before this time. */
   readonly until: number;
 }
-
 
 export class StallNotices {
   private readonly deps: StallNoticeDeps;
@@ -373,8 +375,7 @@ export class StallNotices {
     // survived it, or a prompt answered after it, leaves the live view of the session incomplete.
     if (
       kind === "no-progress" &&
-      (due.carried ||
-        !this.deps.activity.knowsEverythingRunning(sessionID)) &&
+      (due.carried || !this.deps.activity.knowsEverythingRunning(sessionID)) &&
       (await this.busyAsStored(sessionID, since, messages))
     ) {
       return "later";
@@ -385,7 +386,9 @@ export class StallNotices {
       kind,
       child,
       messages,
-      due.afterGap ? undefined : this.deps.activity.lastProgressEventID(sessionID),
+      due.afterGap
+        ? undefined
+        : this.deps.activity.lastProgressEventID(sessionID),
     );
     const id = idFromInput(input);
     const stored = storedPart(input);

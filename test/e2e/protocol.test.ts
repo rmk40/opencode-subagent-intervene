@@ -1,18 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { Effect } from "effect";
-import {
-  LLMRequest,
-  Message,
-  ToolCallID,
-  type LanguageModel,
-} from "@opencode/ai/effect";
-import { compileRequest } from "@opencode/ai/testing";
-import { provider as anthropic } from "@opencode/ai/providers/anthropic";
-import { route as responses } from "@opencode/ai/protocols/openai-responses";
+import { Effect, Stream } from "effect";
+import { Message, ToolCallID, type LanguageModel } from "@opencode/ai";
+import { AI, ai } from "@opencode/ai/effect";
 import type {
   ChannelCheckpoint,
+  WebSocketChannelExchange,
   WebSocketChannelExecutor,
-} from "@opencode/ai/route";
+} from "@opencode/ai/internal";
+import { anthropic } from "@opencode/ai/providers/anthropic";
+import { openai } from "@opencode/ai/providers/openai";
+import { compileRequest } from "@opencode/ai/testing";
 
 const warning =
   "160k / 200k input (80%) · 40k remaining · UI/context 64% of 250k · measured 2026-11-01T22:00:00Z · assumed default auto ~170k (10k away) · Context planning update. Continue while the next step and its expected output fit before the automatic-compaction point, leaving room for results not yet measured, and narrow large results when possible. This notice alone is not a reason to compact. · openai/gpt-5, initial context (no completed compaction) · Later messages and pending tool or subagent results are not included in this measurement.";
@@ -35,7 +32,7 @@ const history = [
 ];
 
 const request = (model: LanguageModel, messages: readonly Message[]) =>
-  new LLMRequest({
+  ai.request({
     model,
     messages,
     system: [{ type: "text", text: "Stable session instructions." }],
@@ -55,9 +52,9 @@ const list = (value: unknown): unknown[] => {
 
 describe("durable context warnings through released provider serializers", () => {
   test("keeps the existing Anthropic tool-result cache breakpoint and warning bytes on later requests", async () => {
-    const model = anthropic
-      .configure({ apiKey: "fixture-no-network" })
-      .model("claude-sonnet-4-5");
+    const model = anthropic({ apiKey: "fixture-no-network" }).model(
+      "claude-sonnet-4-5",
+    );
     const compile = async (messages: readonly Message[]) =>
       record(
         (await Effect.runPromise(compileRequest(request(model, messages))))
@@ -93,20 +90,26 @@ describe("durable context warnings through released provider serializers", () =>
   });
 
   test("uses incremental Responses continuation after durable append and falls back after rewriting history", async () => {
-    const model = responses.model({ id: "gpt-5", provider: "openai" });
-    const websocket: WebSocketChannelExecutor = {
-      execute: () =>
-        Effect.die("fixture uses the public prepared driver directly"),
-    };
+    const model = openai({ apiKey: "fixture-no-network" }).model("gpt-5");
+    // The Responses transport hands its channel driver to the WebSocket executor. This one keeps the
+    // driver and stops the call there, so nothing connects and the HTTP fallback never runs.
     const prepare = async (messages: readonly Message[]) => {
-      const req = request(model, messages);
-      const body = await Effect.runPromise(responses.body.from(req));
-      const prepared = await Effect.runPromise(
-        responses.prepareTransport(body, req, { webSocket: websocket }),
+      let driver: WebSocketChannelExchange["driver"] | undefined;
+      const webSocket: WebSocketChannelExecutor = {
+        execute: (exchange) => {
+          driver = exchange.driver;
+          return Effect.die(
+            "fixture uses the prepared channel driver directly",
+          );
+        },
+      };
+      await Effect.runPromise(
+        ai
+          .stream(request(model, messages), { webSocket })
+          .pipe(Stream.runDrain, Effect.provide(AI.fetchLayer), Effect.exit),
       );
-      if (!prepared.channel)
-        throw new Error("Responses channel was not prepared");
-      return prepared.channel.driver;
+      if (!driver) throw new Error("Responses channel was not prepared");
+      return driver;
     };
     const first = await prepare(history);
     const create = await Effect.runPromise(first.create(undefined));

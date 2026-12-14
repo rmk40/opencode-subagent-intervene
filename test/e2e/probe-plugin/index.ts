@@ -9,8 +9,6 @@ import { join } from "node:path";
 
 type Ctx = Plugin.Context;
 type SessionID = Parameters<Ctx["session"]["get"]>[0]["sessionID"];
-type Directory = Parameters<Ctx["session"]["move"]>[0]["directory"];
-type CreateInput = NonNullable<Parameters<Ctx["session"]["create"]>[0]>;
 type Delivery = NonNullable<
   Parameters<Ctx["session"]["prompt"]>[0]["delivery"]
 >;
@@ -319,16 +317,14 @@ export default Plugin.define({
       list: async (args) => {
         const parentID = text(args, "parentID");
         return ctx.session.list(
-          parentID === undefined
-            ? { limit: 100 }
-            : { parentID: parentID as SessionID, limit: 100 },
+          parentID === undefined ? { limit: 100 } : { parentID, limit: 100 },
         );
       },
       context: async (args) => ctx.session.context({ sessionID: sid(args) }),
       models: async (args) =>
         ctx.model.list({
           location: {
-            directory: (text(args, "directory") ?? location) as Directory,
+            directory: text(args, "directory") ?? location,
           },
         }),
       "model.limit": async (args) => {
@@ -375,10 +371,16 @@ export default Plugin.define({
           id: `probe_${crypto.randomUUID()}` as ToolContext["id"],
           signal: new AbortController().signal,
           progress: async () => {},
+          tool: {
+            call: (name) => {
+              throw new Error(
+                `the probe does not run nested tool calls (${name})`,
+              );
+            },
+          },
         });
       },
-      create: async (args) =>
-        ctx.session.create((isRecord(args) ? args : {}) as CreateInput),
+      create: async (args) => ctx.session.create(isRecord(args) ? args : {}),
       prompt: async (args) =>
         ctx.session.prompt({
           sessionID: sid(args),
@@ -431,7 +433,7 @@ export default Plugin.define({
       move: async (args) =>
         ctx.session.move({
           sessionID: sid(args),
-          directory: (text(args, "directory") ?? "") as Directory,
+          directory: text(args, "directory") ?? "",
         }),
       "storage.get": async (args) => ({
         value: (await ctx.storage.get(text(args, "key") ?? "")) ?? null,
@@ -514,5 +516,5 @@ export default Plugin.define({
 function sid(args: unknown): SessionID {
   const value = text(args, "sessionID");
   if (value === undefined) throw new Error("sessionID is required");
-  return value as SessionID;
+  return value;
 }

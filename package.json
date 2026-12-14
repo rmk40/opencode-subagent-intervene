@@ -41,10 +41,14 @@
     "build": "bun build src/index.ts --outdir dist --target bun --external @opencode/plugin --external effect",
     "typecheck": "tsc --noEmit",
     "typecheck:e2e": "tsc --noEmit -p test/e2e/tsconfig.json",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "test": "bun test test/unit",
     "test:protocol": "bun test test/e2e/protocol.test.ts",
     "probe": "bun test/e2e/run.ts",
-    "prepublishOnly": "bun run typecheck && bun run test && bun run test:protocol && bun run build"
+    "check": "bun run typecheck && bun run typecheck:e2e && bun run lint && bun run format:check && bun run test && bun run test:protocol && bun run build",
+    "prepublishOnly": "bun run check"
   },
   "peerDependencies": {
     "@opencode/plugin": "^2.2.0",
@@ -59,12 +63,27 @@
     }
   },
   "devDependencies": {
-    "@opencode/ai": "2.2.0",
-    "@opencode/client": "2.2.0",
-    "@opencode/plugin": "2.2.0",
+    "@opencode/ai": "2.5.1",
+    "@opencode/client": "2.5.1",
+    "@opencode/plugin": "2.5.1",
     "@types/bun": "1.4.4",
-    "effect": "4.0.1",
+    "effect": "4.1.0",
     "opencode-drive": "2.4.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "prettier": "3.10.3",
     "typescript": "7.0.2"
+  },
+  "overrides": {
+    "opencode-drive@2.4.0": {
+      "@effect/platform-node": "4.1.0",
+      "@effect/platform-node-shared": "4.1.0"
+    },
+    "@opencode/protocol@0.0.0-dev-20807": {
+      "effect": "4.1.0"
+    },
+    "@opencode/schema@0.0.0-dev-20807": {
+      "effect": "4.1.0"
+    }
   }
 }

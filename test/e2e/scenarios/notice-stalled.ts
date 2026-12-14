@@ -103,7 +103,10 @@ export default OpenCodeDriver.use(
       )).id;
       const launchedAt = Date.now();
       yield* Effect.promise(() =>
-        call(instance, "prompt", { sessionID: parent, text: "ROLE<parent> launch" }),
+        call(instance, "prompt", {
+          sessionID: parent,
+          text: "ROLE<parent> launch",
+        }),
       );
       child = yield* Effect.promise(() =>
         until("child", () => childOf(dir, parent)),
@@ -139,7 +142,9 @@ export default OpenCodeDriver.use(
       yield* Effect.promise(() => waitIdle(instance, parent, 30_000));
 
       const log = readLog(dir);
-      const childEvents = forSession(events(log), child).map((event) => event.type);
+      const childEvents = forSession(events(log), child).map(
+        (event) => event.type,
+      );
       // The event log keeps only the start of a notice; the parent's history has all of it.
       const history = yield* Effect.promise(() =>
         call<unknown[]>(instance, "context", { sessionID: parent }),

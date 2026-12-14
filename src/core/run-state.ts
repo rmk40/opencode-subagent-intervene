@@ -271,7 +271,9 @@ export class RunStateTracker {
       return after === "unended" ? UNENDED : { state: after, source: "event" };
     }
     if (after === "unended") {
-      return probed === "running" ? { state: probed, source: "probe" } : UNENDED;
+      return probed === "running"
+        ? { state: probed, source: "probe" }
+        : UNENDED;
     }
     if (
       after === "running" &&

@@ -391,7 +391,9 @@ async function nextPage(
     const fresh = new Map<SessionID, Evaluated>();
     if (snapshot.matches.length < offset + MAX_ENTRIES) {
       const read = await readFurther(deps, snapshot);
-      for (const evaluated of sortForList(await evaluate(deps, read, filters))) {
+      for (const evaluated of sortForList(
+        await evaluate(deps, read, filters),
+      )) {
         snapshot.matches.push(evaluated.node);
         fresh.set(evaluated.node.id, evaluated);
       }
@@ -405,14 +407,15 @@ async function nextPage(
       ),
       { state: "all" },
     );
-    const byID = new Map(again.map((evaluated) => [evaluated.node.id, evaluated]));
+    const byID = new Map(
+      again.map((evaluated) => [evaluated.node.id, evaluated]),
+    );
     const page = nodes.flatMap((node) => {
       const evaluated = fresh.get(node.id) ?? byID.get(node.id);
       return evaluated === undefined ? [] : [evaluated];
     });
     const end = offset + nodes.length;
-    const more =
-      end < snapshot.matches.length || snapshot.walker !== undefined;
+    const more = end < snapshot.matches.length || snapshot.walker !== undefined;
     if (!more) snapshots.drop(snapshot);
     return {
       page,
@@ -437,10 +440,13 @@ async function reread(
         const info = await deps.reader.get(node.id);
         return info === undefined ? undefined : { ...node, info };
       } catch (error) {
-        deps.logger.warn("list: could not read a subagent again; showing what was read before", {
-          sessionID: node.id,
-          error: errorMessage(error),
-        });
+        deps.logger.warn(
+          "list: could not read a subagent again; showing what was read before",
+          {
+            sessionID: node.id,
+            error: errorMessage(error),
+          },
+        );
         return node;
       }
     }),
@@ -498,8 +504,10 @@ async function listByIDs(
     ids.map((id) => assertDescendant(deps.reader, id, callerID)),
   );
   const found: Descendant[] = [];
-  const failed: Array<{ readonly sessionID: SessionID; readonly error: AncestryError }> =
-    [];
+  const failed: Array<{
+    readonly sessionID: SessionID;
+    readonly error: AncestryError;
+  }> = [];
   settled.forEach((result, index) => {
     const sessionID = ids[index] ?? "";
     if (result.status === "fulfilled") {
@@ -765,7 +773,9 @@ function renderEntry(
   const state = renderRunState(entry.state, entry.noRecordedEnd === true);
   const details = [
     entry.outcome === undefined ? state : `${state}, last run ${entry.outcome}`,
-    ...(entry.stateSource === "stored" ? ["state as stored, not confirmed"] : []),
+    ...(entry.stateSource === "stored"
+      ? ["state as stored, not confirmed"]
+      : []),
     ...(entry.lastActivityAt === undefined
       ? []
       : [`last activity ${renderAge(entry.lastActivityAt, now)}`]),

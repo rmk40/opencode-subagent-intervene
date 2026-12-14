@@ -27,6 +27,7 @@ import {
   FakeSessionReader,
   flush,
   MemoryStore,
+  noToolCalls,
   RecordingLogger,
   RecordingMessenger,
   RecordingSwitcher,
@@ -67,6 +68,7 @@ export function toolContext(
     id: CallID.make(`call_${name}`),
     signal,
     progress: async () => {},
+    tool: noToolCalls,
   };
 }
 
@@ -89,7 +91,10 @@ export class ToolWorld {
 
   /** `store` holds the stop records, so a test can share it with another latch. */
   constructor(
-    options: { readonly reconcile?: boolean; readonly store?: MemoryStore } = {},
+    options: {
+      readonly reconcile?: boolean;
+      readonly store?: MemoryStore;
+    } = {},
   ) {
     this.store = options.store ?? new MemoryStore();
     this.control.waitIdleImpl = async () => {};
@@ -169,7 +174,10 @@ export class ToolWorld {
         clock: this.clock,
         activity: this.activity,
         logger: this.logger,
-      }).execute({ sessionID }, toolContext("inspect", new AbortController().signal)),
+      }).execute(
+        { sessionID },
+        toolContext("inspect", new AbortController().signal),
+      ),
     );
     if (result.output === undefined || typeof result.content !== "string") {
       throw new Error("expected an output and text content");

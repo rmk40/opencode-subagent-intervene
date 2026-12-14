@@ -220,7 +220,11 @@ export function parseOptions(
         if (isFiniteNumber(value) && value > 0 && value < 100) {
           contextWarningPercent = value;
         } else {
-          ignore(option, value, "a finite number greater than 0 and less than 100");
+          ignore(
+            option,
+            value,
+            "a finite number greater than 0 and less than 100",
+          );
         }
         break;
       case "compactionBuffer":
@@ -318,21 +322,22 @@ export default Plugin.define({
             { thresholdMs: settings.stallNoticeMinutes * MINUTE_MS },
           )
         : undefined;
-    const contextNotices = settings.contextTools && settings.contextNotices
-      ? new ContextNotices(
-          {
-            reader: host.reader,
-            models: host.models,
-            messenger: host.messenger,
-            ...(settings.latch ? { latch } : {}),
-            logger,
-          },
-          {
-            warningPercent: settings.contextWarningPercent,
-            compactionBuffer: settings.compactionBuffer,
-          },
-        )
-      : undefined;
+    const contextNotices =
+      settings.contextTools && settings.contextNotices
+        ? new ContextNotices(
+            {
+              reader: host.reader,
+              models: host.models,
+              messenger: host.messenger,
+              ...(settings.latch ? { latch } : {}),
+              logger,
+            },
+            {
+              warningPercent: settings.contextWarningPercent,
+              compactionBuffer: settings.compactionBuffer,
+            },
+          )
+        : undefined;
 
     // An unknown state counts as running, so a failed probe exempts a run instead of interrupting
     // work the instance may have missed being admitted.

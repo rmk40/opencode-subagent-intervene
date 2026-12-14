@@ -460,10 +460,17 @@ it is absent returns every matching subagent once, give or take sessions created
 between calls.
 
 ```js
-let page = await tools.subagents.list({ state: "idle", activeWithinMinutes: 60 });
+let page = await tools.subagents.list({
+  state: "idle",
+  activeWithinMinutes: 60,
+});
 const ids = page.entries.map((entry) => entry.sessionID);
 while (page.nextCursor !== undefined) {
-  page = await tools.subagents.list({ state: "idle", activeWithinMinutes: 60, cursor: page.nextCursor });
+  page = await tools.subagents.list({
+    state: "idle",
+    activeWithinMinutes: 60,
+    cursor: page.nextCursor,
+  });
   ids.push(...page.entries.map((entry) => entry.sessionID));
 }
 ```
@@ -990,9 +997,21 @@ the background while the prompt is still open, the notice follows about a second
 bun install
 bun run build
 bun run typecheck
+bun run lint
+bun run format:check
+bun run format
 bun run test
 bun run test:protocol
+bun run check
 ```
+
+`bun run check` runs the checks that CI's check job and the Release workflow's verify job share,
+build included. CI also runs the dependency audit, workflow lint and the end-to-end scenarios.
+
+`bun scripts/check-audit.mjs` runs `bun audit` and fails on any advisory that
+`.github/audit-exceptions.txt` does not list. To accept an advisory, add a line there with its ID,
+an expiry date at most 90 days out and the reason, add the same GHSA ID to `allow-ghsas` in
+`.github/dependency-review-config.yml`, then run the script to check both.
 
 The end-to-end scenarios in `test/e2e/` drive a sandboxed OpenCode through
 [opencode-drive](https://github.com/anomalyco/opencode-drive), with its own config, data, and
@@ -1002,6 +1021,11 @@ database. They need Bun 1.3.14 or later and `opencode2` on your `PATH`:
 bun run build
 bun run probe ./test/e2e/smoke.ts
 ```
+
+CI runs every scenario on pushes to `main` and once a week, against OpenCode 2.2.0 and the latest
+release. The overrides in `package.json` exist because opencode-drive 2.4.0 pins packages built for
+an older effect than the scenarios run on and can go once an opencode-drive release depends on the
+same effect version.
 
 To release, start from a clean working tree, run `npm version patch -m "chore(release): %s"` (or
 `minor`, `major`), and `git push --follow-tags`. The tag starts the Release workflow, which publishes

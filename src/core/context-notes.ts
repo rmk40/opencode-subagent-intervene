@@ -7,6 +7,7 @@ import {
   type SessionID,
   type SessionInstructionEntries,
 } from "@/core/ports";
+import { codePointCount } from "@/core/text";
 
 export const NOTES_TOOL_NAME = "context_notes";
 export const NOTES_MAX_CODE_POINTS = 12_000;
@@ -87,7 +88,7 @@ export function parseNotesRequest(input: {
     if (input.notes === undefined) {
       throw new ContextNotesError("save requires notes. Nothing was saved.");
     }
-    const length = codePoints(input.notes);
+    const length = codePointCount(input.notes);
     if (length < 1) {
       throw new ContextNotesError(
         `notes are empty; save requires 1 to ${formatCount(NOTES_MAX_CODE_POINTS)} characters. Nothing was saved.`,
@@ -132,7 +133,9 @@ async function readNotes(
     stored = await currentNotes(deps, call.sessionID);
   } catch (error) {
     if (error instanceof ContextNotesError) throw error;
-    throw new ContextNotesError(`Working notes could not be read. ${errorMessage(error)}`);
+    throw new ContextNotesError(
+      `Working notes could not be read. ${errorMessage(error)}`,
+    );
   }
   if (stored === undefined) {
     return { sessionID: call.sessionID, action: "read", status: "empty" };
@@ -181,7 +184,9 @@ async function saveNotes(
       value,
     });
   } catch (error) {
-    throw new ContextNotesError(`Working notes were not saved. ${errorMessage(error)}`);
+    throw new ContextNotesError(
+      `Working notes were not saved. ${errorMessage(error)}`,
+    );
   }
   return {
     sessionID: call.sessionID,
@@ -189,7 +194,7 @@ async function saveNotes(
     status: "saved",
     revision: value.revision,
     savedAt: value.savedAt,
-    codePoints: codePoints(notes),
+    codePoints: codePointCount(notes),
   };
 }
 
@@ -204,7 +209,9 @@ async function clearNotes(
       key: NOTES_ENTRY_KEY,
     });
   } catch (error) {
-    throw new ContextNotesError(`Working notes were not cleared. ${errorMessage(error)}`);
+    throw new ContextNotesError(
+      `Working notes were not cleared. ${errorMessage(error)}`,
+    );
   }
   return { sessionID: call.sessionID, action: "clear", status: "cleared" };
 }
@@ -230,15 +237,22 @@ export function parseStoredNotes(value: Json): StoredNotes | undefined {
   if (!isRecord(value)) return undefined;
   const { version, kind, about, revision, savedAt, notes } = value;
   if (version !== NOTES_VERSION || kind !== NOTES_KIND) return undefined;
-  if (typeof about !== "string" || typeof revision !== "string" || revision === "") {
+  if (
+    typeof about !== "string" ||
+    typeof revision !== "string" ||
+    revision === ""
+  ) {
     return undefined;
   }
   // A finite number outside the Date range would make rendering the save time throw.
-  if (typeof savedAt !== "number" || Number.isNaN(new Date(savedAt).getTime())) {
+  if (
+    typeof savedAt !== "number" ||
+    Number.isNaN(new Date(savedAt).getTime())
+  ) {
     return undefined;
   }
   if (typeof notes !== "string") return undefined;
-  const length = codePoints(notes);
+  const length = codePointCount(notes);
   if (length < 1 || length > NOTES_MAX_CODE_POINTS) return undefined;
   return { version, kind, about, revision, savedAt, notes };
 }
@@ -251,8 +265,4 @@ function assertNotCancelled(call: NotesCall, outcome: string): void {
   if (call.signal.aborted) {
     throw new ContextNotesError(`The call was cancelled. ${outcome}`);
   }
-}
-
-function codePoints(text: string): number {
-  return [...text].length;
 }

@@ -61,7 +61,9 @@ export interface Host {
    * `subagent` tool does before it runs an agent as a subagent. Resolves when allowed; a deny rule or
    * a refusal rejects, and the rejection must propagate out of the tool.
    */
-  readonly assertSubagent: (request: SubagentPermissionRequest) => Promise<void>;
+  readonly assertSubagent: (
+    request: SubagentPermissionRequest,
+  ) => Promise<void>;
 }
 
 export function createHost(ctx: Plugin.Context, logger: Logger): Host {
@@ -148,8 +150,7 @@ function sessionSwitcher(ctx: Plugin.Context): SessionSwitcher {
       return (await ctx.agent.list()).data;
     },
     async models(types) {
-      return (await ctx.model.list(types === undefined ? {} : { types }))
-        .data;
+      return (await ctx.model.list(types === undefined ? {} : { types })).data;
     },
     switchAgent: (sessionID, agent) =>
       ctx.session.switchAgent({ sessionID, agent }),

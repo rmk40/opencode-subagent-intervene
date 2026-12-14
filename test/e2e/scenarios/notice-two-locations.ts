@@ -253,7 +253,7 @@ export default OpenCodeDriver.use(
       const askPosted = postedFor(formID);
       const askEnd = yield* release(
         opencode.session.form.reply({
-          sessionID: child as FormReplyInput["sessionID"],
+          sessionID: child,
           formID: formID as FormReplyInput["formID"],
           answer: { q0: "Second" },
         }),

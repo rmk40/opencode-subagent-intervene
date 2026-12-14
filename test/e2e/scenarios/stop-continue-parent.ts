@@ -274,7 +274,10 @@ export default OpenCodeDriver.use(
         oneNoticeAfterContinue:
           noticesAfterCont.length === 1 &&
           !JSON.stringify(noticesAfterCont).includes('"cancelled"'),
-        parentModelGotNotice: endsNoticeWith(parentSawNotice?.last.text, ANSWER),
+        parentModelGotNotice: endsNoticeWith(
+          parentSawNotice?.last.text,
+          ANSWER,
+        ),
         answerPersisted: JSON.stringify(childContext).includes(ANSWER),
         latchLifted: latches.get(child) === "lifted",
         probeNeverEnforced: readLog(dir).every((r) => r.kind !== "enforce"),

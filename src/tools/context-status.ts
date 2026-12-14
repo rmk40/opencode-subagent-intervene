@@ -96,7 +96,8 @@ export function contextStatusTool(
     options: { codemode: false, permission: NAME },
     execute: async (_input, context) => {
       const { usage } = await readContextUsage(deps, context, {
-        warningPercent: options.warningPercent ?? DEFAULT_CONTEXT_WARNING_PERCENT,
+        warningPercent:
+          options.warningPercent ?? DEFAULT_CONTEXT_WARNING_PERCENT,
         compactionBuffer: options.compactionBuffer,
       });
       return {
