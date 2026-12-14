@@ -83,6 +83,9 @@ jobs:
             *-*) npm publish --access public --ignore-scripts --tag next ;;
             *) npm publish --access public --ignore-scripts ;;
           esac
+      # GitHub's generated notes add a "New Contributors" section for each account's first merged
+      # pull request. "What's Changed" already credits every pull request's author, so the section
+      # is removed.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,7 +95,11 @@ jobs:
             echo "Release $TAG already exists."
             exit 0
           fi
+          generated="$RUNNER_TEMP/generated-notes.md"
+          notes="$RUNNER_TEMP/release-notes.md"
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" -f tag_name="$TAG" --jq .body > "$generated"
+          awk '/^## New Contributors/ {skip = 1; next} skip && /^(## |\*\*Full Changelog\*\*)/ {skip = 0} !skip' "$generated" > "$notes"
           case "$TAG" in
-            *-*) gh release create "$TAG" --generate-notes --verify-tag --prerelease --latest=false ;;
-            *) gh release create "$TAG" --generate-notes --verify-tag --latest=true ;;
+            *-*) gh release create "$TAG" --title "$TAG" --notes-file "$notes" --verify-tag --prerelease --latest=false ;;
+            *) gh release create "$TAG" --title "$TAG" --notes-file "$notes" --verify-tag --latest=true ;;
           esac
