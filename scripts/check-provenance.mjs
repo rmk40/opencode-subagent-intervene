@@ -100,7 +100,7 @@ async function fetchPackument(name) {
       `${JSON.stringify(name)} is not a valid npm package name`,
     );
   }
-  const url = `${REGISTRY}/${valid[0].replace("/", "%2F")}`;
+  const url = `${REGISTRY}/${valid[0].replaceAll("/", "%2F")}`;
   let response;
   try {
     response = await fetch(url, { headers: { accept: "application/json" } });
