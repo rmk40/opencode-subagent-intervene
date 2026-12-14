@@ -67,7 +67,7 @@
     "@opencode/client": "2.5.1",
     "@opencode/plugin": "2.5.1",
     "@types/bun": "1.4.4",
-    "effect": "4.1.0",
+    "effect": "4.2.1",
     "opencode-drive": "2.4.0",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.0.2009",
