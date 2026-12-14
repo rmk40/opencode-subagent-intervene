@@ -28,6 +28,7 @@ function stream(
 
 /** A subscription that stays open until `signal` aborts. */
 function openUntil(signal: AbortSignal): AsyncIterable<OpenCodeEvent> {
+  // oxlint-disable-next-line require-yield -- a generator that never yields is the simplest subscription that stays open with no events until the signal aborts
   return (async function* () {
     await new Promise<void>((resolve) =>
       signal.addEventListener("abort", () => resolve(), { once: true }),

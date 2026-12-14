@@ -2,6 +2,7 @@
 // are counted in code points, and every cut is marked with an ellipsis that counts toward its limit.
 
 import type { SessionMessageInfo } from "@/core/ports";
+import { codePointCount, nextIndex, previousIndex } from "@/core/text";
 
 export const DEFAULT_MAX_CHARS = 4000;
 export const MAX_MAX_CHARS = 12000;
@@ -167,7 +168,9 @@ export function renderContextSummary(summary: ContextSummary): string {
     for (const tool of summary.activeTools) {
       const age = tool.runningForMs ?? tool.streamingForMs;
       const status =
-        age === undefined ? tool.status : `${tool.status}, ${formatDuration(age)}`;
+        age === undefined
+          ? tool.status
+          : `${tool.status}, ${formatDuration(age)}`;
       const input = tool.input === "" ? "" : `: ${tool.input}`;
       lines.push(`- ${tool.name} (${status})${input}`);
     }
@@ -283,7 +286,8 @@ function activeCandidate(
 ): ActiveTool[] {
   const state = tool.state;
   if (!isActive(state)) return [];
-  const age = now === undefined ? undefined : Math.max(0, now - activeSince(tool));
+  const age =
+    now === undefined ? undefined : Math.max(0, now - activeSince(tool));
   return [
     {
       name: tool.name,
@@ -388,39 +392,6 @@ function latestError(
 function formatError(error: StructuredError): string {
   const message = error.message.trim();
   return message === "" ? error.type : `${error.type}: ${message}`;
-}
-
-function isHighSurrogate(unit: number): boolean {
-  return unit >= 0xd800 && unit <= 0xdbff;
-}
-
-function isLowSurrogate(unit: number): boolean {
-  return unit >= 0xdc00 && unit <= 0xdfff;
-}
-
-// UTF-16 index just after the code point that starts at `index`.
-function nextIndex(text: string, index: number): number {
-  const pair =
-    isHighSurrogate(text.charCodeAt(index)) &&
-    isLowSurrogate(text.charCodeAt(index + 1));
-  return pair ? index + 2 : index + 1;
-}
-
-// UTF-16 index where the code point that ends just before `index` starts.
-function previousIndex(text: string, index: number): number {
-  const pair =
-    index >= 2 &&
-    isLowSurrogate(text.charCodeAt(index - 1)) &&
-    isHighSurrogate(text.charCodeAt(index - 2));
-  return pair ? index - 2 : index - 1;
-}
-
-function codePointCount(text: string): number {
-  let count = 0;
-  for (let index = 0; index < text.length; index = nextIndex(text, index)) {
-    count++;
-  }
-  return count;
 }
 
 interface Fitted {

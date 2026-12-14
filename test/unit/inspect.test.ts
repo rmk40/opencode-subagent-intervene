@@ -13,6 +13,7 @@ import {
   FakeControl,
   FakeSessionReader,
   MemoryStore,
+  noToolCalls,
   RecordingLogger,
   running,
   sessionInfo,
@@ -38,6 +39,7 @@ function context(): ToolContext {
     id: CallID.make("call_inspect"),
     signal: new AbortController().signal,
     progress: async () => {},
+    tool: noToolCalls,
   };
 }
 

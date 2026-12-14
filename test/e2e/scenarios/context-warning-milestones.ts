@@ -193,35 +193,41 @@ export default OpenCodeDriver.use(
               item.text.includes(
                 "190k / 200k input (95.01%) · 10k remaining · UI/context 19% of 1M",
               ) &&
-              item.text.includes("assumed default auto ~170k (20k past estimate)"),
+              item.text.includes(
+                "assumed default auto ~170k (20k past estimate)",
+              ),
           ),
           noticesRetainPlanningGuidanceAcrossModelAndEpochChanges: [
             ...first,
             ...afterSwitch,
             ...afterCompaction,
-          ].every(
-            (item) =>
+          ].every((item) => {
+            const { milestone } = object(item.metadata);
+            return (
               noticeHasPlanningGuidance(item.text) &&
+              typeof milestone === "string" &&
               item.description ===
-                `Context usage reached the ${object(item.metadata).milestone}% milestone`,
-          ),
+                `Context usage reached the ${milestone}% milestone`
+            );
+          }),
           warningIdentitySurvivesModelAndEpochChanges: [
             ...first,
             ...afterSwitch,
             ...afterCompaction,
           ].every((item) => {
-            const metadata = object(item.metadata);
+            const { providerID, modelID, epoch } = object(item.metadata);
             return (
               typeof item.text === "string" &&
+              typeof providerID === "string" &&
+              typeof modelID === "string" &&
+              typeof epoch === "string" &&
               !item.text.includes("\n") &&
               /measured \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z/.test(item.text) &&
+              item.text.includes(`${providerID}/${modelID}`) &&
               item.text.includes(
-                `${metadata.providerID}/${metadata.modelID}`,
-              ) &&
-              item.text.includes(
-                metadata.epoch === "initial"
+                epoch === "initial"
                   ? "initial context"
-                  : `after compaction ${metadata.epoch}`,
+                  : `after compaction ${epoch}`,
               ) &&
               item.text.endsWith(` · ${measurementScope}`) &&
               !item.text.includes("Snapshot is stale")

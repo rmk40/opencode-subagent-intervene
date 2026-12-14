@@ -1,5 +1,6 @@
 // In-memory fakes for the core ports and typed builders for sessions and events.
 
+import type { ToolContext } from "@opencode/plugin/promise/tool";
 import type {
   CatalogAgent,
   CatalogModel,
@@ -25,6 +26,13 @@ export type EventOf<Type extends OpenCodeEvent["type"]> = Extract<
   OpenCodeEvent,
   { type: Type }
 >;
+
+/** A tool context's nested tool calls, which the plugin's tools never make. */
+export const noToolCalls: ToolContext["tool"] = {
+  call: (name) => {
+    throw new Error(`unexpected nested tool call to ${name}`);
+  },
+};
 
 export interface Deferred<T> {
   readonly promise: Promise<T>;

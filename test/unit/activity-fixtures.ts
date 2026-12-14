@@ -266,7 +266,10 @@ export function toolFinished(
     id: callID,
     executed: true,
   };
-  const ended = { ...base, durable: { ...durable(sessionID), version: 2 } } as const;
+  const ended = {
+    ...base,
+    durable: { ...durable(sessionID), version: 2 },
+  } as const;
   switch (type) {
     case "session.tool.success":
       return {

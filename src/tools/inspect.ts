@@ -272,7 +272,8 @@ function timesOf(
             latest.time.completed === undefined
           ? at(latest.time.created, "stored")
           : undefined;
-  const idle = shown.state === "idle" ? idleSince(info, shown.noRecordedEnd) : undefined;
+  const idle =
+    shown.state === "idle" ? idleSince(info, shown.noRecordedEnd) : undefined;
   const stored = latest === undefined ? undefined : storedProgress(latest);
   const lastActivity =
     live?.lastProgressAt !== undefined
@@ -341,7 +342,9 @@ function timeLines(output: InspectOutput): string[] {
       ? []
       : [`${label}: ${formatDuration(time.ageMs)} ago (${time.source})`];
   return [
-    ...(output.phase === undefined ? [] : [`Phase: ${PHASE_TEXT[output.phase]}`]),
+    ...(output.phase === undefined
+      ? []
+      : [`Phase: ${PHASE_TEXT[output.phase]}`]),
     ...line("Run started", output.executionStarted),
     ...line("Model response started", output.responseStarted),
     ...line("Last activity", output.lastActivity),

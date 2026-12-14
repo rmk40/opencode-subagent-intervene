@@ -23,6 +23,7 @@ import {
   FakeControl,
   FakeSessionReader,
   MemoryStore,
+  noToolCalls,
   RecordingLogger,
   sessionInfo,
 } from "./fixtures";
@@ -66,6 +67,7 @@ function context(): ToolContext {
     id: CallID.make("call_list"),
     signal: new AbortController().signal,
     progress: async () => {},
+    tool: noToolCalls,
   };
 }
 
@@ -112,7 +114,8 @@ class World {
    * updated between pages moves to its new place in the order instead of keeping its old one.
    */
   useKeysetPaging(pageSize = 100): void {
-    const key = (info: SessionInfo) => `${String(info.time.updated).padStart(12, "0")}|${info.id}`;
+    const key = (info: SessionInfo) =>
+      `${String(info.time.updated).padStart(12, "0")}|${info.id}`;
     this.reader.listings.set(CALLER, (cursor, order) => {
       const children = [...this.infos.values()]
         .filter((info) => info.parentID === CALLER)
@@ -162,7 +165,8 @@ class World {
         spec.directory === undefined
           ? base.location
           : { directory: spec.directory },
-      time: spec.idle === undefined ? base.time : { ...base.time, idle: spec.idle },
+      time:
+        spec.idle === undefined ? base.time : { ...base.time, idle: spec.idle },
     };
     this.reader.put(info);
     this.infos.set(id, info);
@@ -219,7 +223,7 @@ class World {
   /** Follows `nextCursor` from a first call with `input` to the last page. */
   async pages(input: ListInput = {}) {
     const pages = [await this.page(input)];
-    for (let next = pages.at(-1)?.output.nextCursor; next !== undefined; ) {
+    for (let next = pages.at(-1)?.output.nextCursor; next !== undefined;) {
       const page = await this.page({ ...input, cursor: next });
       pages.push(page);
       next = page.output.nextCursor;
@@ -578,7 +582,9 @@ const MINUTE_MS = 60_000;
 
 /** Every entry's session ID across the pages, in page order. */
 function allIDs(
-  pages: ReadonlyArray<{ readonly output: { readonly entries: readonly ListEntry[] } }>,
+  pages: ReadonlyArray<{
+    readonly output: { readonly entries: readonly ListEntry[] };
+  }>,
 ): string[] {
   return pages.flatMap((page) => ids(page.output.entries));
 }
@@ -587,8 +593,12 @@ describe("the input limits", () => {
   const accepts = Schema.is(Input);
 
   test("accept up to 50 sessionIDs and refuse 51", () => {
-    expect(accepts({ sessionIDs: Array.from({ length: 50 }, (_, i) => `c${i}`) })).toBe(true);
-    expect(accepts({ sessionIDs: Array.from({ length: 51 }, (_, i) => `c${i}`) })).toBe(false);
+    expect(
+      accepts({ sessionIDs: Array.from({ length: 50 }, (_, i) => `c${i}`) }),
+    ).toBe(true);
+    expect(
+      accepts({ sessionIDs: Array.from({ length: 51 }, (_, i) => `c${i}`) }),
+    ).toBe(false);
   });
 
   test.each([
@@ -607,7 +617,11 @@ describe("looking subagents up by sessionIDs", () => {
     const world = new World().add("c1").add("c2").add("c3");
     const { output } = await world.list({ sessionIDs: ["c3", "c1"] });
     expect(ids(output.entries)).toEqual(["c3", "c1"]);
-    expect(output).toMatchObject({ total: 2, truncated: false, complete: true });
+    expect(output).toMatchObject({
+      total: 2,
+      truncated: false,
+      complete: true,
+    });
     expect(output).not.toHaveProperty("nextCursor");
   });
 
@@ -725,11 +739,17 @@ describe("paging with nextCursor", () => {
     const world = new World();
     const children = world.addChildren(120);
     const pages = await world.pages();
-    expect(pages.map((page) => page.output.entries.length)).toEqual([50, 50, 20]);
+    expect(pages.map((page) => page.output.entries.length)).toEqual([
+      50, 50, 20,
+    ]);
     expect(allIDs(pages).toSorted()).toEqual(children.toSorted());
     expect(pages.at(-1)?.output).not.toHaveProperty("nextCursor");
     expect(
-      pages.map(({ output }) => [output.total, output.truncated, output.complete]),
+      pages.map(({ output }) => [
+        output.total,
+        output.truncated,
+        output.complete,
+      ]),
     ).toEqual([
       [120, true, true],
       [120, true, true],
@@ -774,7 +794,7 @@ describe("paging with nextCursor", () => {
     world.touch(children[0] ?? "");
     world.touch(children[1500] ?? "");
     const pages = [first];
-    for (let next = first.output.nextCursor; next !== undefined; ) {
+    for (let next = first.output.nextCursor; next !== undefined;) {
       const page = await world.page({ cursor: next });
       pages.push(page);
       next = page.output.nextCursor;
@@ -789,7 +809,9 @@ describe("paging with nextCursor", () => {
     world.addChildren(MAX_SCAN_SESSIONS + 60, (index) => index < 60);
     const pages = await world.pages({ state: "running" });
     expect(allIDs(pages)).toHaveLength(60);
-    expect(pages.map((page) => page.output.entries.length)).toEqual([0, 50, 10]);
+    expect(pages.map((page) => page.output.entries.length)).toEqual([
+      0, 50, 10,
+    ]);
   });
 });
 
@@ -830,7 +852,12 @@ describe("a page after the first", () => {
       ...info,
       title: "Wrote the docs",
       cost: 0.25,
-      tokens: { ...info.tokens, input: 900, output: 120, cache: { read: 4000, write: 0 } },
+      tokens: {
+        ...info.tokens,
+        input: 900,
+        output: 120,
+        cache: { read: 4000, write: 0 },
+      },
       location: { directory: "/work-feature" },
       time: { ...info.time, idle: NOW - 1000 },
       outcome: "succeeded",
@@ -856,11 +883,16 @@ describe("a page after the first", () => {
   test("keeps a subagent the first page's filter matched, though it no longer matches", async () => {
     const { second } = await secondPage(finish, { state: "running" });
     expect(ids(second.entries)).toEqual(SECOND_PAGE);
-    expect(second.entries[4]).toMatchObject({ sessionID: "c0005", state: "idle" });
+    expect(second.entries[4]).toMatchObject({
+      sessionID: "c0005",
+      state: "idle",
+    });
   });
 
   test("leaves out a subagent deleted since the first page, which total still counts", async () => {
-    const { second } = await secondPage((world) => world.reader.remove("c0005"));
+    const { second } = await secondPage((world) =>
+      world.reader.remove("c0005"),
+    );
     expect(ids(second.entries)).toEqual(
       SECOND_PAGE.filter((id) => id !== "c0005"),
     );
@@ -874,7 +906,11 @@ describe("a page after the first", () => {
     });
     expect(ids(second.entries)).toEqual(SECOND_PAGE);
     const entry = second.entries[4];
-    expect(entry).toMatchObject({ sessionID: "c0005", directory: "/work", cost: 0 });
+    expect(entry).toMatchObject({
+      sessionID: "c0005",
+      directory: "/work",
+      cost: 0,
+    });
     expect(entry).not.toHaveProperty("title");
     expect(world.logger.warnings()).toEqual([
       "list: could not read a subagent again; showing what was read before",
@@ -895,7 +931,14 @@ describe("a cursor the plugin cannot resolve", () => {
   test("fails when it is malformed, saying to list again", async () => {
     const world = new World();
     await firstCursor(world);
-    for (const cursor of ["", "garbage", "lc1.", "lc1.abc", "lc1.abc.x", "lc1.abc.1.2"]) {
+    for (const cursor of [
+      "",
+      "garbage",
+      "lc1.",
+      "lc1.abc",
+      "lc1.abc.x",
+      "lc1.abc.1.2",
+    ]) {
       const error = await world.pageFailure({ cursor });
       expect(error.message).toMatch(LIST_AGAIN);
     }

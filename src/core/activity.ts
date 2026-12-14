@@ -407,7 +407,10 @@ export class ActivityTracker {
     completes = false,
   ): MutableActivity {
     const entry = this.entry(sessionID);
-    if (entry.lastProgressAt === undefined || event.created >= entry.lastProgressAt) {
+    if (
+      entry.lastProgressAt === undefined ||
+      event.created >= entry.lastProgressAt
+    ) {
       entry.lastProgressAt = event.created;
       entry.lastProgressEventID = event.id;
     }

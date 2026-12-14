@@ -249,11 +249,14 @@ const run = (configuration: (typeof configurations)[number]) => {
             item.text.includes("assumed default auto ~170k (") &&
             autoEstimateWithDistance.test(item.text),
         );
-        checks.descriptionsNameFactualMilestone = latest.every(
-          (item) =>
+        checks.descriptionsNameFactualMilestone = latest.every((item) => {
+          const { milestone } = object(item.metadata);
+          return (
+            typeof milestone === "string" &&
             item.description ===
-            `Context usage reached the ${object(item.metadata).milestone}% milestone`,
-        );
+              `Context usage reached the ${milestone}% milestone`
+          );
+        });
         checks.selfCompactionAvailabilityMatchesConfiguration =
           compactVisibility.size === 1 &&
           compactVisibility.has(configuration.selfCompaction);

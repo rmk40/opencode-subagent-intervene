@@ -1,5 +1,6 @@
 import { CallID, type ToolContext } from "@opencode/plugin/promise/tool";
 import { Brand } from "effect";
+import type { ContextNoticeDeps } from "@/core/context-notice";
 import type {
   ContextModel,
   ModelReader,
@@ -9,6 +10,7 @@ import type {
 import {
   assistant,
   FakeSessionReader,
+  noToolCalls,
   RecordingLogger,
   RecordingMessenger,
   sessionInfo,
@@ -20,7 +22,13 @@ export type UsageAssistant = Extract<SessionMessageInfo, { type: "assistant" }>;
 export type Tokens = NonNullable<UsageAssistant["tokens"]>;
 
 export function tokens(overrides: Partial<Tokens> = {}): Tokens {
-  return { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 }, ...overrides };
+  return {
+    input: 0,
+    output: 0,
+    reasoning: 0,
+    cache: { read: 0, write: 0 },
+    ...overrides,
+  };
 }
 
 export function measured(
@@ -55,8 +63,10 @@ export function catalogModel(
 export class ContextReader extends FakeSessionReader {
   readonly gets: string[] = [];
   readonly contextReads: string[] = [];
-  getImpl: ((sessionID: string) => Promise<SessionInfo | undefined>) | undefined;
-  contextImpl: ((sessionID: string) => Promise<readonly SessionMessageInfo[]>) | undefined;
+  getImpl:
+    ((sessionID: string) => Promise<SessionInfo | undefined>) | undefined;
+  contextImpl:
+    ((sessionID: string) => Promise<readonly SessionMessageInfo[]>) | undefined;
 
   override get(sessionID: string): Promise<SessionInfo | undefined> {
     this.gets.push(sessionID);
@@ -71,12 +81,17 @@ export class ContextReader extends FakeSessionReader {
 
 export class ContextModels implements ModelReader {
   readonly reads: string[] = [];
-  readonly catalogs = new Map<string, readonly ContextModel[]>([["/work", [catalogModel()]]]);
+  readonly catalogs = new Map<string, readonly ContextModel[]>([
+    ["/work", [catalogModel()]],
+  ]);
   impl: ((directory: string) => Promise<readonly ContextModel[]>) | undefined;
 
   list(directory: string): Promise<readonly ContextModel[]> {
     this.reads.push(directory);
-    return this.impl?.(directory) ?? Promise.resolve(this.catalogs.get(directory) ?? []);
+    return (
+      this.impl?.(directory) ??
+      Promise.resolve(this.catalogs.get(directory) ?? [])
+    );
   }
 }
 
@@ -86,8 +101,20 @@ export class ContextWorld {
   readonly logger = new RecordingLogger();
   readonly messenger = new RecordingMessenger();
 
-  constructor(messages: readonly SessionMessageInfo[] = [measured(), current()]) {
+  constructor(
+    messages: readonly SessionMessageInfo[] = [measured(), current()],
+  ) {
     this.reader.contexts.set(SESSION, messages);
+  }
+
+  /** The world's ports as a plain object, which a test can spread to replace one of them. */
+  deps(): ContextNoticeDeps {
+    return {
+      reader: this.reader,
+      models: this.models,
+      logger: this.logger,
+      messenger: this.messenger,
+    };
   }
 }
 
@@ -103,5 +130,6 @@ export function toolContext(
     id: CallID.make("call_context"),
     signal,
     progress: async () => {},
+    tool: noToolCalls,
   };
 }

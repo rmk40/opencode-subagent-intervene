@@ -139,7 +139,7 @@ export class ListSnapshots {
 
   private purge(): void {
     const now = this.clock.now();
-    for (const snapshot of [...this.snapshots.values()]) {
+    for (const snapshot of this.snapshots.values()) {
       if (snapshot.expiresAt <= now) this.drop(snapshot);
     }
   }
@@ -151,7 +151,12 @@ function parseCursor(
   const trimmed = cursor.trim();
   if (!trimmed.startsWith(CURSOR_PREFIX)) return undefined;
   const [id, offset, ...rest] = trimmed.slice(CURSOR_PREFIX.length).split(".");
-  if (id === undefined || id === "" || offset === undefined || rest.length > 0) {
+  if (
+    id === undefined ||
+    id === "" ||
+    offset === undefined ||
+    rest.length > 0
+  ) {
     return undefined;
   }
   if (!/^\d+$/.test(offset)) return undefined;

@@ -323,7 +323,7 @@ export function childOf(
 ): string | undefined {
   return events(readLog(dir)).filter(
     (event) => event.type === "session.created" && event.parentID === parentID,
-  )[nth]?.sessionID as string | undefined;
+  )[nth]?.sessionID;
 }
 
 /** Subagent notices enqueued to `sessionID`, from the typed event stream. */

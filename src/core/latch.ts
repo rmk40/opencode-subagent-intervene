@@ -459,7 +459,8 @@ export class Latch {
         if (
           event.data.item.type === "compaction" &&
           isSelfCompactionID(event.data.inboxID)
-        ) return;
+        )
+          return;
         if (!LIFTING_ITEMS.has(event.data.item.type)) return;
         return this.liftOnEvent(event.data.sessionID, event.created);
       case "session.inbox.delivery.changed":

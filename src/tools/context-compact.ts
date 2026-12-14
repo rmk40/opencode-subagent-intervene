@@ -43,7 +43,11 @@ export function contextCompactTool(
     options: { codemode: false, permission: NAME },
     execute: async (input, context) => {
       try {
-        const output = await requestSelfCompaction(deps, context, input.handoff);
+        const output = await requestSelfCompaction(
+          deps,
+          context,
+          input.handoff,
+        );
         return {
           output,
           content: `Compaction ${output.id} requested for ${output.sessionID} with ${output.delivery} delivery. ${output.handoff.status === "stored" ? `Handoff message ${output.handoff.messageID} was admitted. ` : ""}${output.note}`,

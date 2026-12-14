@@ -1196,11 +1196,11 @@ describe("the subagent_stop tool", () => {
   test("ends its rendered result with the note that notices about the stopped subagents can keep arriving", async () => {
     const world = new World().add("c1", { state: "running" });
     const result = await callTool(world, ["c1"]);
-    expect(typeof result.content === "string" && result.content.split("\n")).toEqual([
-      "- c1: stopped",
-      "",
-      STOPPED_NOTE,
-    ]);
-    expect(STOPPED_NOTE).toContain("including later ones while they stay stopped");
+    expect(
+      typeof result.content === "string" && result.content.split("\n"),
+    ).toEqual(["- c1: stopped", "", STOPPED_NOTE]);
+    expect(STOPPED_NOTE).toContain(
+      "including later ones while they stay stopped",
+    );
   });
 });

@@ -432,7 +432,9 @@ describe("which run a hook belongs to", () => {
 
 describe("deciding once per run", () => {
   test("counts a run once toward the safety valve, however many hooks hold it", async () => {
-    const { latch, control, store, reader } = await setup(OPEN, { valveMax: 1 });
+    const { latch, control, store, reader } = await setup(OPEN, {
+      valveMax: 1,
+    });
     await notice(latch);
     const first = call(latch);
     const second = call(latch);

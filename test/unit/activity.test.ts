@@ -73,42 +73,46 @@ function withTimes(
 }
 
 describe("progress", () => {
-  const PROGRESS: ReadonlyArray<readonly [string, (at: number) => OpenCodeEvent]> =
+  const PROGRESS: ReadonlyArray<
+    readonly [string, (at: number) => OpenCodeEvent]
+  > = [
+    ["a step starting", (at) => stepStarted(S, at)],
+    ["a step's stream ending", (at) => stepStreamed(S, at)],
+    ["a step ending", (at) => stepEnded(S, at)],
+    ["a step failing", (at) => stepFailed(S, at)],
+    ["text starting", (at) => textStarted(S, at)],
+    ["streamed text", (at) => textDelta(S, at)],
+    ["text ending", (at) => textEnded(S, at)],
+    ["reasoning starting", (at) => reasoningStarted(S, at)],
+    ["streamed reasoning", (at) => reasoningDelta(S, at)],
+    ["reasoning ending", (at) => reasoningEnded(S, at)],
+    ["tool input starting", (at) => toolInputStarted(S, "call_1", at)],
+    ["streamed tool input", (at) => toolInputDelta(S, "call_1", at)],
+    ["tool input ending", (at) => toolInputEnded(S, "call_1", at)],
+    ["a tool call starting to run", (at) => toolCalled(S, "call_1", at)],
+    ["tool progress", (at) => toolProgressed(S, "call_1", at)],
     [
-      ["a step starting", (at) => stepStarted(S, at)],
-      ["a step's stream ending", (at) => stepStreamed(S, at)],
-      ["a step ending", (at) => stepEnded(S, at)],
-      ["a step failing", (at) => stepFailed(S, at)],
-      ["text starting", (at) => textStarted(S, at)],
-      ["streamed text", (at) => textDelta(S, at)],
-      ["text ending", (at) => textEnded(S, at)],
-      ["reasoning starting", (at) => reasoningStarted(S, at)],
-      ["streamed reasoning", (at) => reasoningDelta(S, at)],
-      ["reasoning ending", (at) => reasoningEnded(S, at)],
-      ["tool input starting", (at) => toolInputStarted(S, "call_1", at)],
-      ["streamed tool input", (at) => toolInputDelta(S, "call_1", at)],
-      ["tool input ending", (at) => toolInputEnded(S, "call_1", at)],
-      ["a tool call starting to run", (at) => toolCalled(S, "call_1", at)],
-      ["tool progress", (at) => toolProgressed(S, "call_1", at)],
-      [
-        "a tool call succeeding",
-        (at) => toolFinished("session.tool.success", S, "call_1", at),
-      ],
-      [
-        "a tool call failing",
-        (at) => toolFinished("session.tool.failed", S, "call_1", at),
-      ],
-    ];
+      "a tool call succeeding",
+      (at) => toolFinished("session.tool.success", S, "call_1", at),
+    ],
+    [
+      "a tool call failing",
+      (at) => toolFinished("session.tool.failed", S, "call_1", at),
+    ],
+  ];
 
   test("starts with the execution's start", () => {
     expect(started().get(S)?.lastProgressAt).toBe(START);
   });
 
-  test.each(PROGRESS)("is recorded for %s, at the event's creation time", (_, make) => {
-    const tracker = started();
-    tracker.onEvent(make(LATER));
-    expect(tracker.get(S)?.lastProgressAt).toBe(LATER);
-  });
+  test.each(PROGRESS)(
+    "is recorded for %s, at the event's creation time",
+    (_, make) => {
+      const tracker = started();
+      tracker.onEvent(make(LATER));
+      expect(tracker.get(S)?.lastProgressAt).toBe(LATER);
+    },
+  );
 
   test.each(PROGRESS)(
     "from %s is recorded for a session whose start this tracker did not see",
@@ -131,7 +135,10 @@ describe("progress", () => {
     readonly [string, (at: number) => OpenCodeEvent]
   > = [
     ["a parent's message arriving", (at) => inboxEnqueued(S, "synthetic", at)],
-    ["a permission prompt opening", (at) => permissionAsked(S, "per_1", { created: at })],
+    [
+      "a permission prompt opening",
+      (at) => permissionAsked(S, "per_1", { created: at }),
+    ],
     ["a question opening", (at) => formCreated(S, "frm_1", { created: at })],
     ["a retry being scheduled", (at) => retryScheduled(S, at, at + 60_000)],
   ];
@@ -162,7 +169,9 @@ describe("the phase", () => {
     const input = tracker.get(S);
     expect(input && activityPhase(input, LATER + 1)).toBe("tool");
     tracker.onEvent(toolCalled(S, "call_1", LATER + 2));
-    tracker.onEvent(toolFinished("session.tool.success", S, "call_1", LATER + 3));
+    tracker.onEvent(
+      toolFinished("session.tool.success", S, "call_1", LATER + 3),
+    );
     const done = tracker.get(S);
     expect(done?.tools.size).toBe(0);
   });
@@ -276,13 +285,16 @@ describe("executions", () => {
     });
   });
 
-  test.each(TERMINAL)("%s ends what the tracker follows and is remembered as the end", (type) => {
-    const tracker = started();
-    tracker.onEvent(executionEnded(type, S, LATER));
-    expect(tracker.get(S)).toBeUndefined();
-    expect(tracker.inExecution(S)).toBe(false);
-    expect(tracker.ended(S)).toBe(true);
-  });
+  test.each(TERMINAL)(
+    "%s ends what the tracker follows and is remembered as the end",
+    (type) => {
+      const tracker = started();
+      tracker.onEvent(executionEnded(type, S, LATER));
+      expect(tracker.get(S)).toBeUndefined();
+      expect(tracker.inExecution(S)).toBe(false);
+      expect(tracker.ended(S)).toBe(true);
+    },
+  );
 
   test("a deleted session is forgotten entirely", () => {
     const tracker = started();
@@ -355,13 +367,16 @@ describe("across a gap in the event stream", () => {
     ["a new execution starting", executionStarted(S, LATER)],
   ];
 
-  test.each(LIVE_AGAIN)("a carried session is followed live again from %s", (_, event) => {
-    const tracker = started();
-    tracker.reset();
-    tracker.onEvent(event);
-    expect(tracker.isCarried(S)).toBe(false);
-    expect(tracker.get(S)).toBeDefined();
-  });
+  test.each(LIVE_AGAIN)(
+    "a carried session is followed live again from %s",
+    (_, event) => {
+      const tracker = started();
+      tracker.reset();
+      tracker.onEvent(event);
+      expect(tracker.isCarried(S)).toBe(false);
+      expect(tracker.get(S)).toBeDefined();
+    },
+  );
 
   const REPLIES: ReadonlyArray<readonly [string, OpenCodeEvent]> = [
     ["an answer to a question", formReplied(S, "frm_1")],
@@ -384,18 +399,24 @@ describe("across a gap in the event stream", () => {
   );
 
   const GONE: ReadonlyArray<readonly [string, OpenCodeEvent]> = [
-    ...TERMINAL.map((type): [string, OpenCodeEvent] => [type, executionEnded(type, S, LATER)]),
+    ...TERMINAL.map((type): [string, OpenCodeEvent] => [
+      type,
+      executionEnded(type, S, LATER),
+    ]),
     ["its deletion", sessionDeleted(S)],
   ];
 
-  test.each(GONE)("a carried session stops being carried at %s, with nothing to follow", (_, event) => {
-    const tracker = started();
-    tracker.reset();
-    tracker.onEvent(event);
-    expect(tracker.isCarried(S)).toBe(false);
-    expect(tracker.get(S)).toBeUndefined();
-    expect(tracker.inExecution(S)).toBe(false);
-  });
+  test.each(GONE)(
+    "a carried session stops being carried at %s, with nothing to follow",
+    (_, event) => {
+      const tracker = started();
+      tracker.reset();
+      tracker.onEvent(event);
+      expect(tracker.isCarried(S)).toBe(false);
+      expect(tracker.get(S)).toBeUndefined();
+      expect(tracker.inExecution(S)).toBe(false);
+    },
+  );
 });
 
 describe("a run with no recorded end", () => {
@@ -469,12 +490,9 @@ describe("stored times", () => {
     ["a start and no end", 10, undefined, true],
     ["a start after the latest end", 30, 20, true],
     ["a start before the latest end", 10, 20, false],
-  ] as const)(
-    "recordsOpenRun with %s is %p",
-    (_, busy, idle, expected) => {
-      expect(recordsOpenRun(withTimes(busy, idle))).toBe(expected);
-    },
-  );
+  ] as const)("recordsOpenRun with %s is %p", (_, busy, idle, expected) => {
+    expect(recordsOpenRun(withTimes(busy, idle))).toBe(expected);
+  });
 
   test.each([
     ["no time.idle", undefined, undefined, false, undefined],

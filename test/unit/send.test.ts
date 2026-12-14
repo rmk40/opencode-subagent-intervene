@@ -35,6 +35,7 @@ import {
   FakeControl,
   FakeSessionReader,
   MemoryStore,
+  noToolCalls,
   RecordingLogger,
   RecordingMessenger,
   RecordingSwitcher,
@@ -219,6 +220,7 @@ function context(signal: AbortSignal): ToolContext {
     id: CallID.make("call_send"),
     signal,
     progress: async () => {},
+    tool: noToolCalls,
   };
 }
 
@@ -624,7 +626,11 @@ describe("the result", () => {
 const MINUTE = 60_000;
 const NOTHING = "Nothing was switched or sent.";
 const SONNET: ModelRef = { providerID: "anthropic", id: "claude-sonnet-4-5" };
-const GPT5_LOW: ModelRef = { providerID: "openai", id: "gpt-5", variant: "low" };
+const GPT5_LOW: ModelRef = {
+  providerID: "openai",
+  id: "gpt-5",
+  variant: "low",
+};
 const GPT5_HIGH: ModelRef = {
   providerID: "openai",
   id: "gpt-5",
@@ -644,7 +650,10 @@ function catalogAgent(
 
 function catalogModel(
   ref: ModelRef,
-  options: { readonly type?: string; readonly variants?: readonly string[] } = {},
+  options: {
+    readonly type?: string;
+    readonly variants?: readonly string[];
+  } = {},
 ): CatalogModel {
   return {
     providerID: ref.providerID,
@@ -676,7 +685,10 @@ function switching(spec: SessionSpec = {}): World {
     catalogModel(GPT5_HIGH, { variants: ["low", "medium", "high"] }),
   ];
   world.switcher.otherModels = [
-    catalogModel({ providerID: "openai", id: "gpt-image-1" }, { type: "image" }),
+    catalogModel(
+      { providerID: "openai", id: "gpt-image-1" },
+      { type: "image" },
+    ),
     catalogModel({ providerID: "openai", id: "sora-2" }, { type: "video" }),
     catalogModel({ providerID: "openai", id: "router" }, { type: "decision" }),
   ];
@@ -1015,18 +1027,22 @@ describe("switching: the subagent permission", () => {
       new ToolError({ message: " " }),
       "no reason was given.",
     ],
-  ])("refuses the call on %s, and changes nothing", async (_, rejection, reason) => {
-    const world = switching();
-    world.permission = () => Promise.reject(rejection);
-    const error = await world.refused("c1", {
-      agent: "explore",
-      message: "hello",
-    });
-    expect(error.message).toBe(
-      `Running agent explore as a subagent was refused: ${reason} ${NOTHING}`,
-    );
-    expectUnchanged(world);
-  });
+  ])(
+    "refuses the call on %s, and changes nothing",
+    async (_, rejection, reason) => {
+      const world = switching();
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- one case rejects with a plain object shaped like a Tool.Error from another copy of its class
+      world.permission = () => Promise.reject(rejection);
+      const error = await world.refused("c1", {
+        agent: "explore",
+        message: "hello",
+      });
+      expect(error.message).toBe(
+        `Running agent explore as a subagent was refused: ${reason} ${NOTHING}`,
+      );
+      expectUnchanged(world);
+    },
+  );
 
   test("lets a person's plain decline end the caller's step unchanged, and changes nothing", async () => {
     class DeclinedError extends Error {}
@@ -1203,29 +1219,35 @@ describe("switching: the target", () => {
       async (world) => world.add("t", { states: ["unended"] }),
       "Subagent t is not running, so nothing was switched or sent:",
     ],
-  ])("is refused when %s, with nothing switched or asked", async (_, setup, start) => {
-    const world = switching();
-    await setup(world);
-    const error = await world.refused("t", {
-      agent: "explore",
-      model: "openai/gpt-5#high",
-      message: "hello",
-    });
-    expect(error.message).toStartWith(start);
-    expect(world.permissionChecks).toEqual([]);
-    expectUnchanged(world);
-  });
+  ])(
+    "is refused when %s, with nothing switched or asked",
+    async (_, setup, start) => {
+      const world = switching();
+      await setup(world);
+      const error = await world.refused("t", {
+        agent: "explore",
+        model: "openai/gpt-5#high",
+        message: "hello",
+      });
+      expect(error.message).toStartWith(start);
+      expect(world.permissionChecks).toEqual([]);
+      expectUnchanged(world);
+    },
+  );
 
   test.each<[string, ScriptedState]>([
     ["idle", "idle"],
     ["idle although its last run recorded no end", "unended"],
-  ])("tells how to continue a direct child that is %s under another model or agent", async (_, state) => {
-    const world = switching({ states: [state] });
-    const error = await world.refused("c1", { model: "openai/gpt-5#high" });
-    expect(error.message).toEndWith(
-      "To continue it with a different model or agent, call subagent with its sessionID, a prompt, model, and agent: its current agent, general, to keep that agent, or another agent to switch to it.",
-    );
-  });
+  ])(
+    "tells how to continue a direct child that is %s under another model or agent",
+    async (_, state) => {
+      const world = switching({ states: [state] });
+      const error = await world.refused("c1", { model: "openai/gpt-5#high" });
+      expect(error.message).toEndWith(
+        "To continue it with a different model or agent, call subagent with its sessionID, a prompt, model, and agent: its current agent, general, to keep that agent, or another agent to switch to it.",
+      );
+    },
+  );
 
   test("tells how to continue an idle grandchild only through its own parent", async () => {
     const world = switching().add("g1", { parentID: "c1", states: ["idle"] });

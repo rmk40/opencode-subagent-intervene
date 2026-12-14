@@ -73,7 +73,8 @@ export interface ContextUsage {
     readonly status: Compaction["status"];
     readonly failureMessage?: string;
   };
-  readonly historyBoundary: "active" | "before-revert" | "revert-marker-missing";
+  readonly historyBoundary:
+    "active" | "before-revert" | "revert-marker-missing";
   readonly revertMessageID?: string;
   /**
    * Where OpenCode starts automatic compaction in the usable window, assuming it is on. `configured`
@@ -139,7 +140,11 @@ export async function readContextUsage(
     session,
     messages,
     usage: selectContextUsage({
-      ...call, messages, models, revert: session.revert, ...options,
+      ...call,
+      messages,
+      models,
+      revert: session.revert,
+      ...options,
     }),
   };
 }
@@ -152,18 +157,26 @@ export function selectContextUsage(input: ContextUsageInput): ContextUsage {
       message.id === input.messageID && message.type === "assistant",
   );
   const model = caller?.model;
-  const catalogModel = model === undefined
-    ? undefined
-    : input.models.find(
-        (entry) => entry.providerID === model.providerID && entry.id === model.id,
-      );
+  const catalogModel =
+    model === undefined
+      ? undefined
+      : input.models.find(
+          (entry) =>
+            entry.providerID === model.providerID && entry.id === model.id,
+        );
   const context = positiveLimit(catalogModel?.limit.context);
   const inputLimit = positiveLimit(catalogModel?.limit.input);
   const output = positiveLimit(catalogModel?.limit.output);
-  const usableInputWindow = context === undefined
-    ? inputLimit
-    : inputLimit === undefined ? context : Math.min(context, inputLimit);
-  const autoEstimate = autoCompactionEstimate(usableInputWindow, input.compactionBuffer);
+  const usableInputWindow =
+    context === undefined
+      ? inputLimit
+      : inputLimit === undefined
+        ? context
+        : Math.min(context, inputLimit);
+  const autoEstimate = autoCompactionEstimate(
+    usableInputWindow,
+    input.compactionBuffer,
+  );
   const { compaction, assistants } = sinceCompaction(boundary.messages);
   const latestCompaction = boundary.messages.findLast(
     (message): message is Compaction => message.type === "compaction",
@@ -172,33 +185,46 @@ export function selectContextUsage(input: ContextUsageInput): ContextUsage {
   const measured = assistants.findLast(
     (message) =>
       message.id !== input.messageID &&
-      message.error === undefined && message.finish !== "error" &&
+      message.error === undefined &&
+      message.finish !== "error" &&
       (message.time.completed !== undefined || message.finish !== undefined) &&
       hasUsage(message.tokens),
   );
-  const measurement = measured?.tokens === undefined
-    ? undefined
-    : {
-        messageID: measured.id,
-        ...(measured.time.completed === undefined
-          ? {} : { measuredAt: measured.time.completed }),
-        model: measured.model,
-        tokens: measured.tokens,
-        reportedTokens:
-          measured.tokens.input + measured.tokens.output + measured.tokens.reasoning +
-          measured.tokens.cache.read + measured.tokens.cache.write,
-      };
-  const status: ContextUsage["status"] = boundary.status === "revert-marker-missing"
-    ? "revert-boundary-unavailable"
-    : measurement === undefined
-      ? compaction === undefined ? "missing" : "awaiting-post-compaction"
-      : model === undefined
-        ? "model-unknown"
-        : measurement.model.providerID !== model.providerID || measurement.model.id !== model.id
-          ? "different-model" : "available";
+  const measurement =
+    measured?.tokens === undefined
+      ? undefined
+      : {
+          messageID: measured.id,
+          ...(measured.time.completed === undefined
+            ? {}
+            : { measuredAt: measured.time.completed }),
+          model: measured.model,
+          tokens: measured.tokens,
+          reportedTokens:
+            measured.tokens.input +
+            measured.tokens.output +
+            measured.tokens.reasoning +
+            measured.tokens.cache.read +
+            measured.tokens.cache.write,
+        };
+  const status: ContextUsage["status"] =
+    boundary.status === "revert-marker-missing"
+      ? "revert-boundary-unavailable"
+      : measurement === undefined
+        ? compaction === undefined
+          ? "missing"
+          : "awaiting-post-compaction"
+        : model === undefined
+          ? "model-unknown"
+          : measurement.model.providerID !== model.providerID ||
+              measurement.model.id !== model.id
+            ? "different-model"
+            : "available";
   // Headroom is only meaningful for a current-model measurement against a known window.
-  const current = status === "available" && usableInputWindow !== undefined
-    ? measurement : undefined;
+  const current =
+    status === "available" && usableInputWindow !== undefined
+      ? measurement
+      : undefined;
   return {
     sessionID: input.sessionID,
     ...(model === undefined ? {} : { model }),
@@ -210,18 +236,31 @@ export function selectContextUsage(input: ContextUsageInput): ContextUsage {
     ...(usableInputWindow === undefined ? {} : { usableInputWindow }),
     status,
     ...(measurement === undefined ? {} : { measurement }),
-    ...(status === "available" && measurement !== undefined && context !== undefined
-      ? { reportedContextPercent: measurement.reportedTokens / context * 100 }
+    ...(status === "available" &&
+    measurement !== undefined &&
+    context !== undefined
+      ? { reportedContextPercent: (measurement.reportedTokens / context) * 100 }
       : {}),
-    ...(status === "available" && measurement !== undefined && usableInputWindow !== undefined
-      ? { reportedWindowPercent: measurement.reportedTokens / usableInputWindow * 100 }
+    ...(status === "available" &&
+    measurement !== undefined &&
+    usableInputWindow !== undefined
+      ? {
+          reportedWindowPercent:
+            (measurement.reportedTokens / usableInputWindow) * 100,
+        }
       : {}),
     ...(current === undefined || usableInputWindow === undefined
-      ? {} : { inputHeadroomTokens: usableInputWindow - current.reportedTokens }),
+      ? {}
+      : { inputHeadroomTokens: usableInputWindow - current.reportedTokens }),
     ...(current === undefined || autoEstimate === undefined
       ? {}
-      : { autoCompactionHeadroomTokens: autoEstimate.tokens - current.reportedTokens }),
-    ...(compaction === undefined ? {} : { completedCompactionID: compaction.id }),
+      : {
+          autoCompactionHeadroomTokens:
+            autoEstimate.tokens - current.reportedTokens,
+        }),
+    ...(compaction === undefined
+      ? {}
+      : { completedCompactionID: compaction.id }),
     ...(latestCompaction === undefined
       ? {}
       : {
@@ -229,13 +268,19 @@ export function selectContextUsage(input: ContextUsageInput): ContextUsage {
             id: latestCompaction.id,
             status: latestCompaction.status,
             ...(latestCompaction.status === "failed"
-              ? { failureMessage: latestCompaction.error.message } : {}),
+              ? { failureMessage: latestCompaction.error.message }
+              : {}),
           },
         }),
     historyBoundary: boundary.status,
-    ...(input.revert === undefined ? {} : { revertMessageID: input.revert.messageID }),
-    ...(autoEstimate === undefined ? {} : { autoCompactionEstimate: autoEstimate }),
-    contextWarningPercent: input.warningPercent ?? DEFAULT_CONTEXT_WARNING_PERCENT,
+    ...(input.revert === undefined
+      ? {}
+      : { revertMessageID: input.revert.messageID }),
+    ...(autoEstimate === undefined
+      ? {}
+      : { autoCompactionEstimate: autoEstimate }),
+    contextWarningPercent:
+      input.warningPercent ?? DEFAULT_CONTEXT_WARNING_PERCENT,
     measurementScope: MEASUREMENT_SCOPE,
   };
 }
@@ -248,7 +293,9 @@ function activeHistory(
   readonly status: ContextUsage["historyBoundary"];
 } {
   if (revert === undefined) return { messages, status: "active" };
-  const index = messages.findIndex((message) => message.id === revert.messageID);
+  const index = messages.findIndex(
+    (message) => message.id === revert.messageID,
+  );
   // A missing marker cannot prove that the returned measurements precede the staged revert.
   if (index === -1) return { messages: [], status: "revert-marker-missing" };
   return { messages: messages.slice(0, index), status: "before-revert" };
@@ -256,7 +303,8 @@ function activeHistory(
 
 function positiveLimit(value: number | undefined): number | undefined {
   return value !== undefined && Number.isFinite(value) && value > 0
-    ? value : undefined;
+    ? value
+    : undefined;
 }
 
 /**
@@ -269,17 +317,24 @@ function autoCompactionEstimate(
   buffer: CompactionBuffer | undefined,
 ): ContextUsage["autoCompactionEstimate"] {
   if (window === undefined) return undefined;
-  const reserved = typeof buffer === "string"
-    ? Math.round(window * Number.parseFloat(buffer) / 100)
-    : buffer;
+  const reserved =
+    typeof buffer === "string"
+      ? Math.round((window * Number.parseFloat(buffer)) / 100)
+      : buffer;
   const fits = reserved !== undefined && reserved < window;
   const tokens = fits
     ? window - reserved
-    : window - Math.max(Math.floor(window * 0.15), window >= 32_000 ? 16_000 : 0);
+    : window -
+      Math.max(Math.floor(window * 0.15), window >= 32_000 ? 16_000 : 0);
   return {
     tokens,
-    percent: tokens / window * 100,
-    source: buffer === undefined ? "default" : fits ? "configured" : "configured-ignored",
+    percent: (tokens / window) * 100,
+    source:
+      buffer === undefined
+        ? "default"
+        : fits
+          ? "configured"
+          : "configured-ignored",
   };
 }
 
@@ -294,8 +349,13 @@ const ESTIMATE_LABELS: Readonly<
 function hasUsage(tokens: Assistant["tokens"]): boolean {
   if (tokens === undefined) return false;
   return (
-    [tokens.input, tokens.output, tokens.reasoning, tokens.cache.read, tokens.cache.write]
-      .every((value) => Number.isFinite(value) && value >= 0) &&
+    [
+      tokens.input,
+      tokens.output,
+      tokens.reasoning,
+      tokens.cache.read,
+      tokens.cache.write,
+    ].every((value) => Number.isFinite(value) && value >= 0) &&
     tokens.input + tokens.cache.read + tokens.cache.write > 0
   );
 }
@@ -304,8 +364,10 @@ function hasUsage(tokens: Assistant["tokens"]): boolean {
 export function renderMeasurement(usage: ContextUsage): string {
   const measurement = usage.measurement;
   if (measurement === undefined) {
-    const window = usage.usableInputWindow === undefined
-      ? "input window unknown" : `input window ${formatTokens(usage.usableInputWindow)}`;
+    const window =
+      usage.usableInputWindow === undefined
+        ? "input window unknown"
+        : `input window ${formatTokens(usage.usableInputWindow)}`;
     const model = usage.model === undefined ? " · current model unknown" : "";
     if (usage.status === "revert-boundary-unavailable") {
       return "Usage unavailable · staged-revert boundary missing";
@@ -316,9 +378,10 @@ export function renderMeasurement(usage: ContextUsage): string {
     return `No completed response measurement · ${window}${model}`;
   }
   const count = formatTokens(measurement.reportedTokens);
-  const measuredAt = measurement.measuredAt === undefined
-    ? "measurement time unavailable"
-    : `measured ${new Date(measurement.measuredAt).toISOString().replace(/\.\d{3}Z$/, "Z")}`;
+  const measuredAt =
+    measurement.measuredAt === undefined
+      ? "measurement time unavailable"
+      : `measured ${new Date(measurement.measuredAt).toISOString().replace(/\.\d{3}Z$/, "Z")}`;
   if (usage.status === "different-model") {
     return `${count} historical (${measurement.model.providerID}/${measurement.model.id}) · current-model usage unavailable · ${measuredAt}`;
   }
@@ -326,18 +389,21 @@ export function renderMeasurement(usage: ContextUsage): string {
     return `${count} reported · current model unknown · ${measuredAt}`;
   }
   if (
-    usage.reportedWindowPercent !== undefined && usage.usableInputWindow !== undefined
+    usage.reportedWindowPercent !== undefined &&
+    usage.usableInputWindow !== undefined
   ) {
     const contextUsage =
-      usage.reportedContextPercent !== undefined && usage.limits.context !== undefined &&
+      usage.reportedContextPercent !== undefined &&
+      usage.limits.context !== undefined &&
       usage.limits.context !== usage.usableInputWindow
         ? ` · UI/context ${Number(usage.reportedContextPercent.toFixed(2))}% of ${formatTokens(usage.limits.context)}`
         : "";
-    const headroom = usage.inputHeadroomTokens === undefined
-      ? ""
-      : usage.inputHeadroomTokens < 0
-        ? ` · ${formatTokens(-usage.inputHeadroomTokens)} over input window`
-        : ` · ${formatTokens(usage.inputHeadroomTokens)} remaining`;
+    const headroom =
+      usage.inputHeadroomTokens === undefined
+        ? ""
+        : usage.inputHeadroomTokens < 0
+          ? ` · ${formatTokens(-usage.inputHeadroomTokens)} over input window`
+          : ` · ${formatTokens(usage.inputHeadroomTokens)} remaining`;
     return `${count} / ${formatTokens(usage.usableInputWindow)} input (${Number(usage.reportedWindowPercent.toFixed(2))}%)${headroom}${contextUsage} · ${measuredAt}`;
   }
   return `${count} reported · input window unknown · ${measuredAt}`;
@@ -353,7 +419,9 @@ function formatTokens(tokens: number): string {
 }
 
 /** Distance appears only with a current-model measurement; the estimate alone does not need one. */
-export function renderAutoCompactionEstimate(usage: ContextUsage): readonly string[] {
+export function renderAutoCompactionEstimate(
+  usage: ContextUsage,
+): readonly string[] {
   const estimate = usage.autoCompactionEstimate;
   if (estimate === undefined) return [];
   const label = `${ESTIMATE_LABELS[estimate.source]} ~${formatTokens(estimate.tokens)}`;
@@ -373,9 +441,13 @@ export function renderContextUsage(
   const compaction = usage.latestCompaction;
   return [
     renderMeasurement(usage),
-    warningsEnabled ? `notices from ${usage.contextWarningPercent}%` : "notices disabled",
+    warningsEnabled
+      ? `notices from ${usage.contextWarningPercent}%`
+      : "notices disabled",
     ...renderAutoCompactionEstimate(usage),
-    ...(usage.autoCompactionEstimate?.source === "default" ? [COMPACTION_BUFFER_HINT] : []),
+    ...(usage.autoCompactionEstimate?.source === "default"
+      ? [COMPACTION_BUFFER_HINT]
+      : []),
     compaction === undefined
       ? "no visible compaction"
       : `last compaction ${compaction.status}${compaction.failureMessage === undefined ? "" : ` (${compaction.failureMessage.replace(/\s+/g, " ").trim()})`}`,

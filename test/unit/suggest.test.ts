@@ -51,7 +51,11 @@ describe("closestChildren", () => {
         ["ses_abcdefghZZZZZZ", "ses_abcdefghijZZZZ", "ses_abcdefghiZZZZZ"],
         "ses_abcdefghijklmn",
       ),
-    ).toEqual(["ses_abcdefghijZZZZ", "ses_abcdefghiZZZZZ", "ses_abcdefghZZZZZZ"]);
+    ).toEqual([
+      "ses_abcdefghijZZZZ",
+      "ses_abcdefghiZZZZZ",
+      "ses_abcdefghZZZZZZ",
+    ]);
   });
 
   test("breaks a tie in shared prefix by edit distance", () => {
@@ -66,12 +70,7 @@ describe("closestChildren", () => {
   test("returns at most three", () => {
     expect(
       ranked(
-        [
-          "ses_abcdefgh1",
-          "ses_abcdefgh2",
-          "ses_abcdefgh3",
-          "ses_abcdefgh4",
-        ],
+        ["ses_abcdefgh1", "ses_abcdefgh2", "ses_abcdefgh3", "ses_abcdefgh4"],
         "ses_abcdefgh",
       ),
     ).toHaveLength(3);
@@ -90,21 +89,24 @@ describe("the not-one-of-your-subagents error", () => {
     ["subagents.inspect", (world, id) => world.inspect(id)],
   ];
 
-  test.each(TOOLS)("from %s lists a close match with its agent, title and state", async (_, call) => {
-    const world = new ToolWorld().add(CLOSE, {
-      agent: "general",
-      title: "Run the test suite",
-      runningSince: NOW,
-    });
-    const error = await world.failure(() => call(world, TYPED));
-    expect(error.message).toBe(
-      [
-        NOT_YOURS,
-        HEADING,
-        `- ${CLOSE} (general, "Run the test suite"): running`,
-      ].join("\n"),
-    );
-  });
+  test.each(TOOLS)(
+    "from %s lists a close match with its agent, title and state",
+    async (_, call) => {
+      const world = new ToolWorld().add(CLOSE, {
+        agent: "general",
+        title: "Run the test suite",
+        runningSince: NOW,
+      });
+      const error = await world.failure(() => call(world, TYPED));
+      expect(error.message).toBe(
+        [
+          NOT_YOURS,
+          HEADING,
+          `- ${CLOSE} (general, "Run the test suite"): running`,
+        ].join("\n"),
+      );
+    },
+  );
 
   test("from subagents.list with sessionIDs comes back in errors, with the suggestions", async () => {
     const world = new ToolWorld().add(CLOSE, {
@@ -229,7 +231,9 @@ describe("session IDs with surrounding whitespace", () => {
     const world = new ToolWorld().add(CLOSE, { runningSince: NOW });
     const { output } = await world.send(PADDED);
     expect(output.sessionID).toBe(CLOSE);
-    expect(world.messenger.posts.map((post) => post.sessionID)).toEqual([CLOSE]);
+    expect(world.messenger.posts.map((post) => post.sessionID)).toEqual([
+      CLOSE,
+    ]);
   });
 
   test("subagents.inspect inspects the session", async () => {

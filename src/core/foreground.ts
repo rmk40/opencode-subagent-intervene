@@ -80,7 +80,10 @@ export class ForegroundCalls {
   }
 
   /** The parent's running call on the subagent, when the subagent's own parent made it. */
-  blocking(subagentID: SessionID, parentID: SessionID): RunningCall | undefined {
+  blocking(
+    subagentID: SessionID,
+    parentID: SessionID,
+  ): RunningCall | undefined {
     const call = this.calls.get(subagentID);
     return call?.parentID === parentID ? call : undefined;
   }

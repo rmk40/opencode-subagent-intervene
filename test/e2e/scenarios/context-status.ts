@@ -355,8 +355,12 @@ export default OpenCodeDriver.use(
         overrunTextIsExplicit:
           overrun.inputHeadroomTokens === -10000 &&
           overrun.autoCompactionHeadroomTokens === -40000 &&
-          overrunText.includes("210k / 200k input (105%) · 10k over input window") &&
-          overrunText.includes("assumed default auto ~170k (40k past estimate)") &&
+          overrunText.includes(
+            "210k / 200k input (105%) · 10k over input window",
+          ) &&
+          overrunText.includes(
+            "assumed default auto ~170k (40k past estimate)",
+          ) &&
           !/remaining|away/.test(overrunText),
         unknownDistanceIsOmitted:
           capturedToolResult(dir, "status_0")?.includes(
@@ -398,7 +402,9 @@ export default OpenCodeDriver.use(
               description.includes(
                 "compactionBuffer option, set to mirror OpenCode's compaction.buffer",
               ) &&
-              description.includes("otherwise assumes OpenCode's default buffer"),
+              description.includes(
+                "otherwise assumes OpenCode's default buffer",
+              ),
           ),
         compactDescriptionExplainsCostOptionalNotesAndAdmission:
           compactDescriptions.size > 0 &&

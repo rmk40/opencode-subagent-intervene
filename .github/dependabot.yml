@@ -1,0 +1,86 @@
+version: 2
+# Every entry sets `commit-message`, so a pull request's title follows
+# Conventional Commits (`build(deps): …`, `build(deps-dev): …`,
+# `ci(deps): …`) instead of a prefix Dependabot infers from history. Every
+# entry sets `labels`, which replaces the default ecosystem labels with
+# `dependencies` alone.
+updates:
+  # The package. Every dependency here is a dev dependency, and Dependabot's
+  # bun ecosystem cannot group by dependency type. The opencode group moves
+  # the OpenCode packages and effect together, majors included, because the
+  # OpenCode packages are released in lockstep and each release pins the
+  # effect version it runs on. The dev group takes the minor and patch
+  # updates of everything else, so their majors arrive in pull requests of
+  # their own. A dependency goes to the first group it matches. The
+  # exclude-patterns are kept anyway, so neither group depends on the order.
+  #
+  # Dependabot opens no security updates for the bun ecosystem, so the audit
+  # job in ci.yml and the nightly vuln-scan.yml are what catch a vulnerable
+  # dependency.
+  #
+  # opencode-drive 2.4.0 pins @effect/platform-node packages and an
+  # @opencode/client build (0.0.0-dev-20807) made for an older effect, and
+  # the e2e scenarios share one effect runtime with it. So package.json's
+  # overrides give these the version of the effect above:
+  # "opencode-drive@2.4.0" > "@effect/platform-node" and
+  # "@effect/platform-node-shared", "@opencode/protocol@0.0.0-dev-20807" >
+  # "effect", and "@opencode/schema@0.0.0-dev-20807" > "effect". Before
+  # merging an opencode-group pull request, move those overrides to its
+  # effect version and run CI's e2e job on its branch with workflow_dispatch.
+  # An opencode-drive update needs the overrides rekeyed to its version, or
+  # dropped once it depends on the effect version above.
+  - package-ecosystem: "bun"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "build"
+      include: "scope"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    ignore:
+      # @types/bun describes the Bun that the workflows install with
+      # bun-version, so the two move by hand together.
+      - dependency-name: "@types/bun"
+    groups:
+      opencode:
+        patterns:
+          - "@opencode/*"
+          - "effect"
+      dev:
+        update-types: ["minor", "patch"]
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "@opencode/*"
+          - "effect"
+
+  # Pin every action to a commit with its version in a comment. Dependabot
+  # moves both. A group covers one update type, so security updates get
+  # their own.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "ci"
+      include: "scope"
+    labels:
+      - "dependencies"
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: security-updates
+        patterns:
+          - "*"

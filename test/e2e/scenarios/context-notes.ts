@@ -107,15 +107,22 @@ export default OpenCodeDriver.use(
         const req = {
           ...parsed,
           last: {
-            role: String(turn.role ?? ""),
+            role: typeof turn.role === "string" ? turn.role : "",
             text:
               typeof turn.content === "string"
                 ? turn.content
                 : Array.isArray(turn.content)
-                  ? turn.content.map((part) => String(object(part).text ?? "")).join("\n")
+                  ? turn.content
+                      .map((part) => {
+                        const text = object(part).text;
+                        return typeof text === "string" ? text : "";
+                      })
+                      .join("\n")
                   : "",
             toolCallID:
-              typeof turn.tool_call_id === "string" ? turn.tool_call_id : undefined,
+              typeof turn.tool_call_id === "string"
+                ? turn.tool_call_id
+                : undefined,
           },
         };
         captureToolResults(dir, request.body);
@@ -213,14 +220,19 @@ export default OpenCodeDriver.use(
         // Reported past the default threshold of 17k for a 20k window.
         if (text.includes("SEED-AUTO"))
           return Stream.make(Llm.text("SEEDED-AUTO"), usage(18500));
-        return Stream.make(Llm.text(`REPLY-${text.split(/\s/)[0]}`), usage(1000));
+        return Stream.make(
+          Llm.text(`REPLY-${text.split(/\s/)[0]}`),
+          usage(1000),
+        );
       });
 
       let a: Instance = yield* Effect.promise(() =>
         instanceFor(dir, directory),
       );
-      const ctl = <T = unknown>(op: string, args: Record<string, unknown> = {}) =>
-        Effect.promise(() => call<T>(a, op, args));
+      const ctl = <T = unknown>(
+        op: string,
+        args: Record<string, unknown> = {},
+      ) => Effect.promise(() => call<T>(a, op, args));
       const history = (sessionID: string) =>
         ctl<unknown[]>("context", { sessionID });
       const lastAssistant = (sessionID: string) =>
@@ -247,7 +259,8 @@ export default OpenCodeDriver.use(
               (value) => ({ ok: true as const, value: object(value) }),
               (error: unknown) => ({
                 ok: false as const,
-                error: error instanceof ControlError ? error.message : String(error),
+                error:
+                  error instanceof ControlError ? error.message : String(error),
               }),
             ),
           );
@@ -261,7 +274,9 @@ export default OpenCodeDriver.use(
       const latestCompaction = (items: readonly unknown[]) =>
         items
           .map(object)
-          .filter((item) => item.type === "compaction" && item.status === "completed")
+          .filter(
+            (item) => item.type === "compaction" && item.status === "completed",
+          )
           .at(-1);
       const manualCompact = (sessionID: string) =>
         Effect.gen(function* () {
@@ -274,7 +289,9 @@ export default OpenCodeDriver.use(
                 const found = latestCompaction(
                   await call<unknown[]>(a, "context", { sessionID }),
                 );
-                return found !== undefined && found.id !== before ? found : undefined;
+                return found !== undefined && found.id !== before
+                  ? found
+                  : undefined;
               },
               30000,
             ),
@@ -294,7 +311,10 @@ export default OpenCodeDriver.use(
         );
       const summaryAfter = (sessionID: string, from: number) =>
         captured.find(
-          (item) => item.sessionID === sessionID && item.compaction && item.index > from,
+          (item) =>
+            item.sessionID === sessionID &&
+            item.compaction &&
+            item.index > from,
         );
       /** The first model request of the session after its compaction summary request. */
       const continuationAfter = (sessionID: string, from: number) => {
@@ -348,7 +368,10 @@ export default OpenCodeDriver.use(
       const afterRepeat = continuationAfter(A, beforeRepeat);
 
       // Save and immediately compact, with no model step between them.
-      const immediateSave = yield* runNotes(A, { action: "save", notes: THIRD });
+      const immediateSave = yield* runNotes(A, {
+        action: "save",
+        notes: THIRD,
+      });
       const beforeImmediate = lastIndex();
       yield* manualCompact(A);
       yield* prompt(A, "CONTINUE-IMMEDIATE");
@@ -357,12 +380,17 @@ export default OpenCodeDriver.use(
       const beforeImmediateSettled = lastIndex();
       yield* manualCompact(A);
       yield* prompt(A, "CONTINUE-IMMEDIATE-SETTLED");
-      const afterImmediateSettled = continuationAfter(A, beforeImmediateSettled);
+      const afterImmediateSettled = continuationAfter(
+        A,
+        beforeImmediateSettled,
+      );
 
       // Plugin reload: another location keeps a control endpoint while this one is evicted.
       const bDir = resolve(directory, "..", "notes-control");
       mkdirSync(bDir, { recursive: true });
-      const control = yield* ctl<{ id: string }>("create", { title: "control" });
+      const control = yield* ctl<{ id: string }>("create", {
+        title: "control",
+      });
       yield* ctl("move", { sessionID: control.id, directory: bDir });
       const b = yield* Effect.promise(() => instanceFor(dir, bDir));
       const originalInstance = a.instance;
@@ -418,7 +446,10 @@ export default OpenCodeDriver.use(
       yield* prompt(idle.id, "IDLE-SEED");
       const idleHistoryBefore = yield* history(idle.id);
       const idleRequestsBefore = forSession(idle.id).length;
-      const idleSave = yield* runNotes(idle.id, { action: "save", notes: IDLE });
+      const idleSave = yield* runNotes(idle.id, {
+        action: "save",
+        notes: IDLE,
+      });
       yield* Effect.sleep(1500);
       const idleHistoryAfterSave = yield* history(idle.id);
       const idleRequestsAfterSave = forSession(idle.id).length;
@@ -427,13 +458,19 @@ export default OpenCodeDriver.use(
         .pipe(Effect.orDie);
       const idleRead = yield* runNotes(idle.id, { action: "read" });
       const maxNotes = "🙂".repeat(12000);
-      const atLimit = yield* runNotes(idle.id, { action: "save", notes: maxNotes });
+      const atLimit = yield* runNotes(idle.id, {
+        action: "save",
+        notes: maxNotes,
+      });
       const readAtLimit = yield* runNotes(idle.id, { action: "read" });
       const overLimit = yield* runNotes(idle.id, {
         action: "save",
         notes: `${maxNotes}x`,
       });
-      const emptyNotes = yield* runNotes(idle.id, { action: "save", notes: "" });
+      const emptyNotes = yield* runNotes(idle.id, {
+        action: "save",
+        notes: "",
+      });
       const readWithNotes = yield* runNotes(idle.id, {
         action: "read",
         notes: "x",
@@ -446,7 +483,9 @@ export default OpenCodeDriver.use(
       const idleRequestsAfterAll = forSession(idle.id).length;
 
       // An entry under the key in a format this version does not read blocks read and save.
-      const foreign = yield* ctl<{ id: string }>("create", { title: "foreign" });
+      const foreign = yield* ctl<{ id: string }>("create", {
+        title: "foreign",
+      });
       yield* prompt(foreign.id, "FOREIGN-SEED");
       yield* ctl("instructions.put", {
         sessionID: foreign.id,
@@ -466,7 +505,10 @@ export default OpenCodeDriver.use(
 
       // Notes in a stopped child neither lift the parent's stop nor wake the child.
       const parent = yield* ctl<{ id: string }>("create", { title: "parent" });
-      yield* ctl("prompt", { sessionID: parent.id, text: "ROLE<parent> launch" });
+      yield* ctl("prompt", {
+        sessionID: parent.id,
+        text: "ROLE<parent> launch",
+      });
       child = yield* Effect.promise(() =>
         until("child", () => childOf(dir, parent.id)),
       );
@@ -477,7 +519,11 @@ export default OpenCodeDriver.use(
       yield* hold.progress("holding\n");
       yield* ctl("prompt", { sessionID: parent.id, text: "CMD-STOP" });
       yield* Effect.promise(() =>
-        until("parent stopped child", () => toolObservation(dir, "parent_stop"), 30000),
+        until(
+          "parent stopped child",
+          () => toolObservation(dir, "parent_stop"),
+          30000,
+        ),
       );
       yield* Effect.promise(() => waitIdle(a, parent.id));
       yield* Effect.promise(() => waitIdle(a, child));
@@ -493,7 +539,10 @@ export default OpenCodeDriver.use(
         });
       const latchBefore = yield* latch();
       const childRequestsBefore = forSession(child).length;
-      const childSave = yield* runNotes(child, { action: "save", notes: CHILD });
+      const childSave = yield* runNotes(child, {
+        action: "save",
+        notes: CHILD,
+      });
       const childRead = yield* runNotes(child, { action: "read" });
       const childClear = yield* runNotes(child, { action: "clear" });
       yield* Effect.sleep(1500);
@@ -540,7 +589,8 @@ export default OpenCodeDriver.use(
       for (let i = 1; i < mainRequests.length; i++) {
         const previous = mainRequests[i - 1];
         const next = mainRequests[i];
-        if (!previous || !next || previous.compaction || next.compaction) continue;
+        if (!previous || !next || previous.compaction || next.compaction)
+          continue;
         const crossed = captured.some(
           (item) =>
             item.sessionID === A &&
@@ -559,17 +609,28 @@ export default OpenCodeDriver.use(
             before.every((message, index) => after[index] === message),
         });
       }
-      const save1Pair = epochPairs.find((pair) => pair.to === afterSave1?.index);
-      const save2Pair = epochPairs.find((pair) => pair.to === afterSave2?.index);
-      const clearPair = epochPairs.find((pair) => pair.to === afterClear?.index);
+      const save1Pair = epochPairs.find(
+        (pair) => pair.to === afterSave1?.index,
+      );
+      const save2Pair = epochPairs.find(
+        (pair) => pair.to === afterSave2?.index,
+      );
+      const clearPair = epochPairs.find(
+        (pair) => pair.to === afterClear?.index,
+      );
       const save1Update = blocks(afterSave1).filter((block) => !block.leading);
       const save2Update = blocks(afterSave2).filter((block) => !block.leading);
-      const output = (result: { ok: boolean; value?: Record<string, unknown> }) =>
-        object(result.ok ? result.value?.output : undefined);
+      const output = (result: {
+        ok: boolean;
+        value?: Record<string, unknown>;
+      }) => object(result.ok ? result.value?.output : undefined);
       const errorText = (result: { ok: boolean; error?: string }) =>
         result.ok ? "" : (result.error ?? "");
       const allNonNotesSessions = captured.filter(
-        (item) => item.sessionID !== A && item.sessionID !== idle.id && item.sessionID !== child,
+        (item) =>
+          item.sessionID !== A &&
+          item.sessionID !== idle.id &&
+          item.sessionID !== child,
       );
 
       const checks: Record<string, boolean> = {
@@ -586,11 +647,12 @@ export default OpenCodeDriver.use(
           saved1.action === "save" &&
           saved1.sessionID === A &&
           typeof saved1.revision === "string" &&
-          saved1.codePoints === [...FIRST].length &&
+          saved1.codePoints === Array.from(FIRST).length &&
           typeof saved1.savedAt === "number" &&
           saved1.notes === undefined,
-        saveTextDoesNotEchoNotes:
-          !(capturedToolResult(dir, "notes_save_1") ?? "").includes("NOTES-ONE"),
+        saveTextDoesNotEchoNotes: !(
+          capturedToolResult(dir, "notes_save_1") ?? ""
+        ).includes("NOTES-ONE"),
         updateArrivesAtNextStepExactly:
           save1Update.length === 1 &&
           save1Update[0]?.value.notes === FIRST &&
@@ -618,7 +680,9 @@ export default OpenCodeDriver.use(
           save2Update.length === 1 &&
           save2Update[0]?.value.notes === SECOND &&
           save2Update[0]?.value.revision === saved2.revision &&
-          /changed and supersedes/.test(notesMentions(afterSave2?.body).join("\n")) &&
+          /changed and supersedes/.test(
+            notesMentions(afterSave2?.body).join("\n"),
+          ) &&
           effectiveNotes(afterSave2?.body)?.notes === SECOND &&
           save2Pair?.extends === true,
         autoCompactionRan:
@@ -755,7 +819,9 @@ export default OpenCodeDriver.use(
           autoCompaction,
           immediateSave,
           immediateEffective: effectiveNotes(afterImmediate?.body),
-          immediateBaseline: baseline(afterImmediate).map((block) => block.value.revision),
+          immediateBaseline: baseline(afterImmediate).map(
+            (block) => block.value.revision,
+          ),
           immediateClear,
           immediateClearEffective: effectiveNotes(afterImmediateClear?.body),
           readAfterReload,

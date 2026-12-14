@@ -25,6 +25,7 @@ import type { RunStateTracker } from "@/core/run-state";
 import { sanitizeBlock, sanitizeText } from "@/core/sanitize";
 import { CONTINUE_NESTED_NOTE, CONTINUE_OWN_NOTE } from "@/core/stop";
 import { formatDuration } from "@/core/summarize";
+import { codePointCount } from "@/core/text";
 import {
   agentChange,
   describeChanges,
@@ -143,7 +144,8 @@ export async function sendToSubagent(
     request.message === undefined
       ? undefined
       : sanitizeMessage(request.message, switching);
-  const model = modelInput === undefined ? undefined : parseModelRef(modelInput);
+  const model =
+    modelInput === undefined ? undefined : parseModelRef(modelInput);
   if (message === undefined && !switching) {
     throw new SendError(
       "Nothing was sent: give a message, a model or an agent.",
@@ -221,7 +223,11 @@ export async function sendToSubagent(
         sessionID: target.id,
         text: renderParentMessage(call.callerID, message),
         description: MESSAGE_DESCRIPTION,
-        metadata: { plugin: PLUGIN_ID, kind: MESSAGE_KIND, from: call.callerID },
+        metadata: {
+          plugin: PLUGIN_ID,
+          kind: MESSAGE_KIND,
+          from: call.callerID,
+        },
         delivery: "steer",
         resume: false,
       });
@@ -394,7 +400,7 @@ function sanitizeMessage(raw: string, switching: boolean): string | undefined {
     if (switching) return undefined;
     throw new SendError("message must contain visible text; nothing was sent.");
   }
-  const length = [...text].length;
+  const length = codePointCount(text);
   if (length > MESSAGE_MAX_CODE_POINTS) {
     throw new SendError(
       `message is ${overLimit(length, MESSAGE_MAX_CODE_POINTS)}. ${switching ? NOTHING_SWITCHED : "Nothing was sent."}`,

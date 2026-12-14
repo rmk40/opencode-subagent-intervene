@@ -61,7 +61,9 @@ export default OpenCodeDriver.use(
         call(instance, "model.limit", { context: 1000000, input: 1000000 }),
       );
       const session = yield* Effect.promise(() =>
-        call<{ id: string }>(instance, "create", { title: "compaction-buffer" }),
+        call<{ id: string }>(instance, "create", {
+          title: "compaction-buffer",
+        }),
       );
       const prompt = (text: string) =>
         Effect.promise(async () => {

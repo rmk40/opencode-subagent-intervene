@@ -160,7 +160,12 @@ async function settles(promise: Promise<unknown>): Promise<boolean> {
 
 describe("which sessions a sweep removes", () => {
   test.each([
-    { label: "the default 24-hour TTL", ttlMs: undefined, grace: WEEK, days: 7 },
+    {
+      label: "the default 24-hour TTL",
+      ttlMs: undefined,
+      grace: WEEK,
+      days: 7,
+    },
     { label: "a 3-day TTL", ttlMs: 3 * DAY, grace: WEEK, days: 7 },
     { label: "a 5-day TTL", ttlMs: 5 * DAY, grace: 10 * DAY, days: 10 },
   ])(
@@ -227,7 +232,12 @@ describe("which sessions a sweep removes", () => {
   });
 
   test.each([
-    ["sweeps the session when the greater generation ended long ago", "b", "a", []],
+    [
+      "sweeps the session when the greater generation ended long ago",
+      "b",
+      "a",
+      [],
+    ],
     [
       "keeps the session when the greater generation is still active",
       "a",
@@ -249,7 +259,11 @@ describe("which sessions a sweep removes", () => {
     const now = T0 + 30 * DAY;
     const { latch, store } = setup(now);
     await write(store, "s", "g1", { at: T0, lift: T0 + HOUR, note: true });
-    await write(store, "s", "g2", { at: T0 + 2 * HOUR, gaveup: T0 + 3 * HOUR, note: true });
+    await write(store, "s", "g2", {
+      at: T0 + 2 * HOUR,
+      gaveup: T0 + 3 * HOUR,
+      note: true,
+    });
     // A marker whose latch record is gone, and a latch record nobody can read.
     await store.set("lift/s/g0", { at: T0 });
     await store.set("latch/s/bad", { at: T0, reason: 5 });
@@ -260,7 +274,11 @@ describe("which sessions a sweep removes", () => {
     await write(store, "other", "g1", { at: T0, expiresAt: FAR });
 
     await latch.sweep();
-    expect(store.keys()).toEqual(["latch/other/g1", "latch/s2/g1", "note/s2/g1"]);
+    expect(store.keys()).toEqual([
+      "latch/other/g1",
+      "latch/s2/g1",
+      "note/s2/g1",
+    ]);
   });
 
   test("removes a swept session's keys that name no generation", async () => {
@@ -283,7 +301,10 @@ describe("a stop added while a sweep runs", () => {
     await write(store, "s", "g1", { at: T0 + HOUR });
     store.beforeRemove = async (key) => {
       if (key === "latch/a/g1") {
-        await latch.add("s", stop({ generation: "g2", at: now, reason: "new" }));
+        await latch.add(
+          "s",
+          stop({ generation: "g2", at: now, reason: "new" }),
+        );
       }
     };
     await latch.sweep();
@@ -335,7 +356,11 @@ describe("a stop added while a sweep runs", () => {
   const NOW = T0 + 30 * DAY;
   const UNLIFTED_G2: StoredStop = { at: NOW, note: true, reason: "new" };
   const G2: StoredStop = { ...UNLIFTED_G2, lift: NOW };
-  const LIFTED_G2: StopDescription = { at: NOW, reason: "new", latch: "lifted" };
+  const LIFTED_G2: StopDescription = {
+    at: NOW,
+    reason: "new",
+    latch: "lifted",
+  };
   const EVERY_KEY = [
     "latch/s/g1",
     "latch/s/g2",
@@ -408,9 +433,22 @@ describe("the order of removal", () => {
   test("removes older generations first and the newest last, each latch record before its markers", async () => {
     const { latch, store } = setup(T0 + 30 * DAY);
     // Written newest first, so the order cannot come from the order of writes.
-    await write(store, "s", "g3", { at: T0 + 4 * HOUR, lift: T0 + 5 * HOUR, note: true });
-    await write(store, "s", "g2", { at: T0 + 2 * HOUR, gaveup: T0 + 3 * HOUR, note: true });
-    await write(store, "s", "g1", { at: T0, lift: T0 + HOUR, gaveup: T0 + HOUR, note: true });
+    await write(store, "s", "g3", {
+      at: T0 + 4 * HOUR,
+      lift: T0 + 5 * HOUR,
+      note: true,
+    });
+    await write(store, "s", "g2", {
+      at: T0 + 2 * HOUR,
+      gaveup: T0 + 3 * HOUR,
+      note: true,
+    });
+    await write(store, "s", "g1", {
+      at: T0,
+      lift: T0 + HOUR,
+      gaveup: T0 + HOUR,
+      note: true,
+    });
     await latch.sweep();
 
     const removed = store.removed;
@@ -418,10 +456,14 @@ describe("the order of removal", () => {
     const generation = (key: string) => key.split("/")[2];
     // Generations appear in contiguous runs, oldest first.
     expect(
-      removed.map(generation).filter((value, index, all) => all[index - 1] !== value),
+      removed
+        .map(generation)
+        .filter((value, index, all) => all[index - 1] !== value),
     ).toEqual(["g1", "g2", "g3"]);
     for (const name of ["g1", "g2", "g3"]) {
-      expect(removed.find((key) => generation(key) === name)).toBe(`latch/s/${name}`);
+      expect(removed.find((key) => generation(key) === name)).toBe(
+        `latch/s/${name}`,
+      );
     }
   });
 
@@ -752,7 +794,11 @@ describe("a stop another copy collects while this copy reads it", () => {
 
   test.each([
     ["isActive", (latch: Latch) => latch.isActive("s"), false],
-    ["isActive for its generation", (latch: Latch) => latch.isActive("s", "g1"), false],
+    [
+      "isActive for its generation",
+      (latch: Latch) => latch.isActive("s", "g1"),
+      false,
+    ],
     ["describe", (latch: Latch) => latch.describe("s"), undefined],
   ] as const)("%s reports no stop", async (_, read, expected) => {
     const { latch, store, collectWhenRead } = await copies();
@@ -873,13 +919,21 @@ describe("what the tools show after a sweep", () => {
     const at = world.clock.now();
     await world.latch.add("ses_child", stop({ at }));
     await world.latch.onEvent(inboxEnqueued("ses_child", "user", at + 1));
-    const stopped: StopDescription = { at, reason: "off track", latch: "lifted" };
+    const stopped: StopDescription = {
+      at,
+      reason: "off track",
+      latch: "lifted",
+    };
     expect((await world.list()).output.entries[0]?.stopped).toEqual(stopped);
     expect((await world.inspect("ses_child")).output.stopped).toEqual(stopped);
 
     world.clock.advance(WEEK + 2);
     await world.latch.sweep();
-    expect((await world.list()).output.entries[0]).not.toHaveProperty("stopped");
-    expect((await world.inspect("ses_child")).output).not.toHaveProperty("stopped");
+    expect((await world.list()).output.entries[0]).not.toHaveProperty(
+      "stopped",
+    );
+    expect((await world.inspect("ses_child")).output).not.toHaveProperty(
+      "stopped",
+    );
   });
 });

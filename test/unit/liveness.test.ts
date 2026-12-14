@@ -67,7 +67,9 @@ describe("subagents.list entries", () => {
       lastActivityAt: NOW - 47 * MINUTE,
       outcome: "succeeded",
     });
-    expect(lines[0]).toContain("idle, last run succeeded; last activity 47m ago");
+    expect(lines[0]).toContain(
+      "idle, last run succeeded; last activity 47m ago",
+    );
   });
 
   test("show a silent running subagent whose wait resolves as idle with no recorded end", async () => {
@@ -102,12 +104,18 @@ describe("subagents.list entries", () => {
     world.control.waitIdleImpl = () => Promise.reject(new Error("no wait"));
     const { output, lines } = await world.list();
     expect(
-      output.entries.map((entry) => [entry.sessionID, entry.state, entry.stateSource]),
+      output.entries.map((entry) => [
+        entry.sessionID,
+        entry.state,
+        entry.stateSource,
+      ]),
     ).toEqual([
       ["ses_open", "running", "stored"],
       ["ses_ended", "idle", "stored"],
     ]);
-    expect(lines[0]).toStartWith("- ses_open: running; state as stored, not confirmed;");
+    expect(lines[0]).toStartWith(
+      "- ses_open: running; state as stored, not confirmed;",
+    );
   });
 
   test("show the state unknown when the probe fails on a host that records no starts", async () => {
@@ -122,7 +130,10 @@ describe("subagents.list entries", () => {
 
   test("claim no idle age for a session whose stored start is later than its stored end", async () => {
     // Storage still records the run open, and the run's end was never seen.
-    const world = new ToolWorld().add(C1, { busy: NOW - HOUR, idle: NOW - 2 * HOUR });
+    const world = new ToolWorld().add(C1, {
+      busy: NOW - HOUR,
+      idle: NOW - 2 * HOUR,
+    });
     const { output } = await world.list();
     expect(output.entries[0]).toMatchObject({
       state: "idle",
@@ -135,7 +146,9 @@ describe("subagents.list entries", () => {
 describe("subagents.inspect times", () => {
   test("come from live events, with the phase, while the plugin watched the run", async () => {
     const world = new ToolWorld().add(C1, { runningSince: NOW - 9 * MINUTE });
-    world.feed(stepStarted(C1, NOW - 5 * MINUTE, { started: NOW - 5 * MINUTE }));
+    world.feed(
+      stepStarted(C1, NOW - 5 * MINUTE, { started: NOW - 5 * MINUTE }),
+    );
     world.feed(textDelta(C1, NOW - 4 * MINUTE - 12_000));
     // Silent for over 2 minutes, so it is probed; a running session's wait does not resolve.
     world.control.waitIdleImpl = never;
@@ -144,8 +157,16 @@ describe("subagents.inspect times", () => {
     expect(output).toMatchObject({
       state: "running",
       phase: "model",
-      executionStarted: { at: NOW - 9 * MINUTE, ageMs: now - (NOW - 9 * MINUTE), source: "live" },
-      responseStarted: { at: NOW - 5 * MINUTE, ageMs: now - (NOW - 5 * MINUTE), source: "live" },
+      executionStarted: {
+        at: NOW - 9 * MINUTE,
+        ageMs: now - (NOW - 9 * MINUTE),
+        source: "live",
+      },
+      responseStarted: {
+        at: NOW - 5 * MINUTE,
+        ageMs: now - (NOW - 5 * MINUTE),
+        source: "live",
+      },
       lastActivity: {
         at: NOW - 4 * MINUTE - 12_000,
         ageMs: now - (NOW - 4 * MINUTE - 12_000),
@@ -224,11 +245,16 @@ describe("subagents.inspect times", () => {
   });
 
   test("label a state read from storage", async () => {
-    const world = new ToolWorld().add(C1, { busy: NOW - HOUR, idle: NOW - 2 * HOUR });
+    const world = new ToolWorld().add(C1, {
+      busy: NOW - HOUR,
+      idle: NOW - 2 * HOUR,
+    });
     world.control.waitIdleImpl = () => Promise.reject(new Error("no wait"));
     const { output, lines } = await world.inspect(C1);
     expect(output).toMatchObject({ state: "running", stateSource: "stored" });
-    expect(lines[2]).toBe("State: running (as stored; a probe could not confirm it)");
+    expect(lines[2]).toBe(
+      "State: running (as stored; a probe could not confirm it)",
+    );
   });
 });
 
@@ -238,7 +264,10 @@ describe("subagents.inspect active tools", () => {
       runningSince: NOW - MINUTE,
       context: [
         openMessage(NOW - MINUTE, [
-          { ...tool("shell", streaming('{"command":"bun')), time: { created: NOW - 5000 } },
+          {
+            ...tool("shell", streaming('{"command":"bun')),
+            time: { created: NOW - 5000 },
+          },
         ]),
       ],
     });
@@ -260,14 +289,19 @@ describe("subagents.inspect active tools", () => {
       runningSince: NOW - MINUTE,
       context: [
         openMessage(NOW - MINUTE, [
-          { ...tool("shell", running({ command: "make" })), time: { created: NOW - 30_000 } },
+          {
+            ...tool("shell", running({ command: "make" })),
+            time: { created: NOW - 30_000 },
+          },
         ]),
       ],
     });
     const { output } = await world.inspect(C1);
     const [shell] = output.activeTools;
     expect(shell).toMatchObject({ name: "shell", status: "running" });
-    expect(typeof (shell?.runningForMs ?? shell?.streamingForMs)).toBe("number");
+    expect(typeof (shell?.runningForMs ?? shell?.streamingForMs)).toBe(
+      "number",
+    );
   });
 });
 
@@ -279,7 +313,9 @@ describe("subagent_send", () => {
       runningSince: NOW - HOUR,
       context: [
         openMessage(NOW - HOUR, [
-          tool("shell", running({ command: "bun test" }), { ran: NOW - 47 * MINUTE }),
+          tool("shell", running({ command: "bun test" }), {
+            ran: NOW - 47 * MINUTE,
+          }),
         ]),
       ],
     });
@@ -303,7 +339,9 @@ describe("subagent_send", () => {
       ],
     });
     const { output } = await world.send(C1);
-    expect(output.note).toContain("after its current tool calls finish: shell (streaming 5s)");
+    expect(output.note).toContain(
+      "after its current tool calls finish: shell (streaming 5s)",
+    );
   });
 
   test("gives when the current model response started and last produced output", async () => {
@@ -312,7 +350,9 @@ describe("subagent_send", () => {
       title: "Plan the migration",
       runningSince: NOW - 10 * MINUTE,
     });
-    world.feed(stepStarted(C1, NOW - 4 * MINUTE, { started: NOW - 4 * MINUTE }));
+    world.feed(
+      stepStarted(C1, NOW - 4 * MINUTE, { started: NOW - 4 * MINUTE }),
+    );
     world.feed(textDelta(C1, NOW - 5000));
     const { output, content } = await world.send(C1);
     expect(content).toBe(
@@ -322,7 +362,9 @@ describe("subagent_send", () => {
   });
 
   test("gives only the stored start of the model response when it saw no events", async () => {
-    const world = new ToolWorld().add(C1, { context: [openMessage(NOW - 4 * MINUTE)] });
+    const world = new ToolWorld().add(C1, {
+      context: [openMessage(NOW - 4 * MINUTE)],
+    });
     world.control.waitIdleImpl = never;
     const { output } = await world.send(C1);
     expect(output.note).toContain(
@@ -355,7 +397,10 @@ describe("subagent_send", () => {
 
   test("acts on what session.wait says, not on the stored state, when it has no event record", async () => {
     // Storage records the run as ended, but the probe cannot tell, so the message is sent.
-    const world = new ToolWorld().add(C1, { busy: NOW - 2 * HOUR, idle: NOW - HOUR });
+    const world = new ToolWorld().add(C1, {
+      busy: NOW - 2 * HOUR,
+      idle: NOW - HOUR,
+    });
     world.control.waitIdleImpl = () => Promise.reject(new Error("unavailable"));
     const { output } = await world.send(C1);
     expect(output).toMatchObject({ status: "sent", state: "unknown" });
@@ -390,7 +435,9 @@ describe("subagent_stop", () => {
     // conclude that the end went unrecorded.
     const world = new ToolWorld().add(C1, { runningSince: NOW });
     const { output } = await world.stop({ sessionIDs: [C1] });
-    expect(output.nodes.map((node) => node.result)).not.toContain("no_recorded_end");
+    expect(output.nodes.map((node) => node.result)).not.toContain(
+      "no_recorded_end",
+    );
   });
 });
 
@@ -413,9 +460,13 @@ describe("a host without session.wait", () => {
     const { host } = hostWithoutWait();
     await expect(host.control.waitIdle(C1)).rejects.toThrow();
     const world = new ToolWorld({ reconcile: false }).add(C1);
-    world.control.waitIdleImpl = (sessionID) => host.control.waitIdle(sessionID);
+    world.control.waitIdleImpl = (sessionID) =>
+      host.control.waitIdle(sessionID);
     const { output } = await world.list();
-    expect(output.entries[0]).toMatchObject({ state: "unknown", stateSource: "probe" });
+    expect(output.entries[0]).toMatchObject({
+      state: "unknown",
+      stateSource: "probe",
+    });
   });
 
   test("trusts a silent running fold instead of reconciling it", async () => {
@@ -424,7 +475,10 @@ describe("a host without session.wait", () => {
     });
     world.control.waitIdleImpl = () => Promise.reject(new Error("no wait"));
     const { output } = await world.list();
-    expect(output.entries[0]).toMatchObject({ state: "running", stateSource: "event" });
+    expect(output.entries[0]).toMatchObject({
+      state: "running",
+      stateSource: "event",
+    });
     expect(output.entries[0]).not.toHaveProperty("noRecordedEnd");
   });
 });

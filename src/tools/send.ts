@@ -150,7 +150,9 @@ export interface SendToolDeps extends SendDeps {
    * agent as a subagent. Resolves when allowed. It asks a person only when the caller's rules say to
    * ask; a deny rule or a refusal rejects, and the rejection must propagate out of the tool.
    */
-  readonly assertSubagent: (request: SubagentPermissionRequest) => Promise<void>;
+  readonly assertSubagent: (
+    request: SubagentPermissionRequest,
+  ) => Promise<void>;
 }
 
 export function sendTool(
@@ -654,7 +656,9 @@ const SWITCHED_OUTCOME_TEXT: Readonly<Record<Status, string>> = {
 export function renderSendResult(output: SendOutput): string {
   const label = sessionLabel(output);
   const changes =
-    output.switched === undefined ? undefined : describeChanges(output.switched);
+    output.switched === undefined
+      ? undefined
+      : describeChanges(output.switched);
   if (changes !== undefined) {
     const message =
       output.status === undefined

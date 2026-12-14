@@ -323,8 +323,7 @@ export default OpenCodeDriver.use(
 
       const checks = {
         stoppedWhileIdle:
-          stopText.includes(`- ${child}`) &&
-          /: already idle$/m.test(stopText),
+          stopText.includes(`- ${child}`) && /: already idle$/m.test(stopText),
         reloadLeftShellRunning: Option.isNone(interruptedByReload),
         listRunning: isRecord(listEntry) && listEntry.state === "running",
         listFromProbe: isRecord(listEntry) && listEntry.stateSource === "probe",
