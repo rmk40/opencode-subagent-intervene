@@ -20,7 +20,7 @@ import type {
   SessionMessageInfo,
 } from "@/core/ports";
 import { CONTINUE_NESTED_NOTE, CONTINUE_OWN_NOTE } from "@/core/stop";
-import { createHost } from "@/host";
+import { createHost, reportsPluginRuns } from "@/host";
 import {
   type SendOutput,
   type SubagentPermissionRequest,
@@ -60,8 +60,10 @@ interface SessionSpec {
   readonly parentID?: SessionID;
   /**
    * Run states the target is observed in, one per observation; the last one repeats. The plugin
-   * observes once before sending and once after, and a switch observes once more before its first
-   * change. Defaults to running.
+   * observes once before sending and once after. A switch, and a wake, observe once more before the
+   * first change, and once more each time the agent of the woken run is checked again. A switch that
+   * changes something observes once more after it when the message is to wake the target. Defaults
+   * to running.
    */
   readonly states?: readonly ScriptedState[];
   readonly agent?: string;
@@ -110,7 +112,7 @@ type Request = string | Fields;
 class World {
   readonly reader = new FakeSessionReader([sessionInfo(CALLER)]);
   readonly messenger = new RecordingMessenger();
-  readonly switcher = new RecordingSwitcher();
+  readonly switcher = new RecordingSwitcher(this.reader);
   readonly runState = new ScriptedRunState();
   readonly activity = new ActivityTracker();
   readonly logger = new RecordingLogger();
@@ -125,6 +127,8 @@ class World {
   readonly permissionChecks: SubagentPermissionRequest[] = [];
   permission: (request: SubagentPermissionRequest) => Promise<void> =
     async () => {};
+  /** Whether a message wakes an idle subagent the caller launched, as on a host that reports its run. */
+  wakeIdle = false;
 
   add(id: SessionID, spec: SessionSpec = {}): this {
     this.reader.put({
@@ -181,7 +185,10 @@ class World {
         activity: this.activity,
         logger: this.logger,
       },
-      options.latch === undefined ? {} : { latch: options.latch },
+      {
+        ...(options.latch === undefined ? {} : { latch: options.latch }),
+        wakeIdle: this.wakeIdle,
+      },
     );
     const result = await tool.execute(
       typeof request === "string"
@@ -1569,6 +1576,718 @@ describe("switching: the result", () => {
       `message is ${formatCount(MAX + 1)} characters; the limit is ${formatCount(MAX)} (1 over). ${NOTHING}`,
     );
     expectUnchanged(world);
+  });
+});
+
+/**
+ * A world that wakes idle subagents, with c1 as `switching()` gives it but idle: a `general`
+ * subagent of the caller on Sonnet whose last run ended. `spec` overrides c1's defaults.
+ */
+function waking(spec: SessionSpec = {}): World {
+  const world = switching({ states: ["idle"], ...spec });
+  world.wakeIdle = true;
+  return world;
+}
+
+const WOKE =
+  "It was idle, so your message started a new run of it. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
+
+/** The agents the caller was checked to be allowed to run as subagents, in order. */
+function checkedAgents(world: World): string[] {
+  return world.permissionChecks.map((check) => check.subagent);
+}
+
+/** Whether each message posted asked to wake its target, in order. */
+function resumes(world: World): boolean[] {
+  return world.messenger.posts.map((post) => post.resume);
+}
+
+describe("waking an idle subagent", () => {
+  test("posts the message so that it starts a run, steered and named as from the caller", async () => {
+    const world = waking();
+    await world.send("c1", "Also cover the empty file.");
+    expect(world.messenger.posts).toEqual([
+      {
+        sessionID: "c1",
+        text: `<parent-message from="${CALLER}">\nAlso cover the empty file.\n</parent-message>`,
+        description: "Message from parent",
+        metadata: {
+          plugin: "subagent-intervene",
+          kind: "parent-message",
+          from: CALLER,
+        },
+        delivery: "steer",
+        resume: true,
+      },
+    ]);
+  });
+
+  test("reports that the message started a new run whose reply arrives as a subagent report", async () => {
+    const world = waking({ states: ["idle", "idle", "running"] });
+    const { output, content } = await world.send("c1", "hello");
+    expect(output).toEqual({
+      sessionID: "c1",
+      title: "Add CSV export",
+      agent: "general",
+      status: "woke",
+      state: "running",
+      activeTools: [],
+      waitingOnPermission: false,
+      note: WOKE,
+    });
+    expect(content).toBe(
+      `Message sent to c1 (general, "Add CSV export"). ${WOKE}`,
+    );
+  });
+
+  test("reports a switch, that the new run uses it, and how to keep the new agent", async () => {
+    // Idle before the switch and when checked again after it; running once the message is posted.
+    const world = waking({ states: ["idle", "idle", "idle", "running"] });
+    const { output, content } = await world.send("c1", {
+      agent: "reviewer",
+      message: "hello",
+    });
+    expect(world.switcher.switches).toEqual([
+      { sessionID: "c1", agent: "reviewer" },
+      { sessionID: "c1", model: GPT5_HIGH },
+    ]);
+    expect(output.status).toBe("woke");
+    expect(content).toBe(
+      'Switched c1 (reviewer, "Add CSV export") from agent general to reviewer and from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high. Message sent. openai/gpt-5#high is the configured model of agent reviewer. It was idle, so your message started a new run of it with the new agent and model. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don\'t need to continue it with subagent. If you continue it later with subagent, pass agent reviewer: any other agent name switches its agent again.',
+    );
+  });
+
+  test("wakes a subagent with no recorded agent when the call switches it to one", async () => {
+    const world = waking({ agent: undefined });
+    const { output } = await world.send("c1", {
+      agent: "explore",
+      message: "hello",
+    });
+    expect(checkedAgents(world)).toEqual(["explore"]);
+    expect(world.switcher.switches).toEqual([
+      { sessionID: "c1", agent: "explore" },
+    ]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+  });
+
+  test.each<[string, ScriptedState]>([
+    ["running", "running"],
+    ["in an unknown run state", "unknown"],
+  ])(
+    "leaves a subagent %s unwoken, with no permission asked",
+    async (_, state) => {
+      const world = waking({ states: [state] });
+      const { output } = await world.send("c1", "hello");
+      expect(resumes(world)).toEqual([false]);
+      expect(output.status).toBe("sent");
+      expect(world.permissionChecks).toEqual([]);
+    },
+  );
+});
+
+describe("waking: the subagent permission", () => {
+  test("is checked for its recorded agent, as the caller's call, before the message is posted", async () => {
+    const world = waking();
+    let postedWhenChecked: number | undefined;
+    world.permission = async () => {
+      postedWhenChecked = world.messenger.posts.length;
+    };
+    await world.send("c1", "hello");
+    expect(world.permissionChecks).toEqual([
+      {
+        sessionID: CALLER,
+        agent: "build",
+        messageID: "msg_send",
+        callID: "call_send",
+        subagent: "general",
+      },
+    ]);
+    expect(postedWhenChecked).toBe(0);
+  });
+
+  test.each<[string, Fields, string]>([
+    [
+      "a new agent, which the switch has checked",
+      { agent: "explore" },
+      "explore",
+    ],
+    [
+      "a model alone, for the agent it keeps",
+      { model: "openai/gpt-5#high" },
+      "general",
+    ],
+    ["the agent it already runs", { agent: "general" }, "general"],
+  ])(
+    "is checked once when the call also asks for %s",
+    async (_, fields, agent) => {
+      const world = waking();
+      const { output } = await world.send("c1", {
+        ...fields,
+        message: "hello",
+      });
+      expect(checkedAgents(world)).toEqual([agent]);
+      expect(output.status).toBe("woke");
+    },
+  );
+
+  test.each<[string, Fields, string]>([
+    ["a message alone", {}, "Nothing was sent."],
+    ["a message with a model switch", { model: "openai/gpt-5#high" }, NOTHING],
+  ])(
+    "refuses %s when it is denied, and changes nothing",
+    async (_, fields, nothing) => {
+      const world = waking();
+      world.permission = () =>
+        Promise.reject(
+          new ToolError({ message: "Permission denied: subagent" }),
+        );
+      const error = await world.refused("c1", { ...fields, message: "hello" });
+      expect(error.message).toBe(
+        `Running agent general as a subagent was refused: Permission denied: subagent. ${nothing}`,
+      );
+      expectUnchanged(world);
+    },
+  );
+});
+
+describe("waking: what is still refused", () => {
+  test("a stopped subagent, with no permission asked", async () => {
+    const world = waking();
+    await world.stop("c1");
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toStartWith(
+      "Subagent c1 is stopped, so nothing was sent.",
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+
+  test("an idle subagent launched below one of the caller's, whose run would report to its own parent", async () => {
+    const world = waking().add("g1", {
+      parentID: "c1",
+      agent: "general",
+      states: ["idle"],
+    });
+    const error = await world.refused("g1", "hello");
+    expect(error.message).toBe(
+      `Subagent g1 is idle, so nothing was sent: it can't be woken from here, because a run it starts reports to its own parent, not to you. When it went idle was not recorded. ${CONTINUE_NESTED_NOTE} This one was launched by c1.`,
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+
+  test("an idle subagent whose last run recorded no end", async () => {
+    const world = waking({ states: ["unended"] });
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toStartWith(
+      "Subagent c1 is not running, so nothing was sent: OpenCode reports it idle, but its last run recorded no end",
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+
+  test.each<[string, Fields]>([
+    ["no message", { model: "openai/gpt-5#high" }],
+    [
+      "a message with no visible text",
+      { model: "openai/gpt-5#high", message: " \u200B" },
+    ],
+  ])(
+    "an idle subagent asked for a switch with %s, told how to switch and wake it",
+    async (_, fields) => {
+      const world = waking();
+      const error = await world.refused("c1", fields);
+      expect(error.message).toBe(
+        "Subagent c1 is idle, so nothing was switched or sent: a switch without a message doesn't start it. When it went idle was not recorded. To switch it and wake it, call subagent_send again with the same model or agent and a message. To continue it with a different model or agent, call subagent with its sessionID, a prompt, model, and agent: its current agent, general, to keep that agent, or another agent to switch to it.",
+      );
+      expect(world.permissionChecks).toEqual([]);
+      expectUnchanged(world);
+    },
+  );
+
+  test("an idle subagent with no recorded agent, when the call names none, told to add one", async () => {
+    const world = waking({ agent: undefined });
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toBe(
+      "Subagent c1 is idle, so nothing was sent: it can't be woken, since its agent isn't recorded and waking it needs a permission check for that agent. When it went idle was not recorded. To wake it, make the same call with an agent added, which switches it to that agent. To give it your message, continue it: call subagent with its sessionID and the message.",
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+
+  test("an idle subagent with no recorded agent asked for a model switch alone, told it needs an agent and a message", async () => {
+    const world = waking({ agent: undefined });
+    const error = await world.refused("c1", { model: "openai/gpt-5#high" });
+    expect(error.message).toBe(
+      "Subagent c1 is idle, so nothing was switched or sent: a switch without a message doesn't start it. Waking it would also need an agent, since its agent isn't recorded and waking needs a permission check for an agent. When it went idle was not recorded. To switch it and wake it, call subagent_send again with the same model, an agent and a message. To continue it with a different model or agent, call subagent with its sessionID, a prompt, model, and agent: its current agent to keep that agent, or another agent to switch to it.",
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+
+  test("an idle subagent the caller launched when waking is off, with no permission asked", async () => {
+    const world = waking();
+    world.wakeIdle = false;
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toStartWith(
+      "Subagent c1 is idle, so nothing was sent: a message only reaches a running subagent.",
+    );
+    expect(world.permissionChecks).toEqual([]);
+    expectUnchanged(world);
+  });
+});
+
+describe("waking: while the call is checked", () => {
+  test("a subagent that starts running gets the message without being woken", async () => {
+    const world = waking({ states: ["idle", "running"] });
+    const { output } = await world.send("c1", "hello");
+    expect(resumes(world)).toEqual([false]);
+    expect(output.status).toBe("sent");
+  });
+
+  test("a subagent that is stopped is refused as stopped, with nothing sent", async () => {
+    const world = waking();
+    world.permission = () => world.stop("c1");
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toStartWith(
+      "Subagent c1 is stopped, so nothing was sent.",
+    );
+    expectUnchanged(world);
+  });
+
+  test("a subagent that is deleted is refused, with nothing sent", async () => {
+    const world = waking();
+    world.permission = async () => {
+      world.reader.remove("c1");
+    };
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toBe(
+      "Subagent c1 was deleted while this call was checked. Nothing was sent.",
+    );
+    expectUnchanged(world);
+  });
+
+  test("a subagent switched to another agent is woken only once that agent is checked too", async () => {
+    const world = waking();
+    world.permission = async (check) => {
+      if (check.subagent === "general") {
+        await world.update("c1", { agent: "explore" });
+      }
+    };
+    const { output } = await world.send("c1", "hello");
+    expect(checkedAgents(world)).toEqual(["general", "explore"]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.agent).toBe("explore");
+  });
+
+  test("a subagent switched away and back is woken, with each agent asked about once", async () => {
+    const world = waking();
+    world.permission = async (check) => {
+      await world.update("c1", {
+        agent: check.subagent === "general" ? "explore" : "general",
+      });
+    };
+    const { output } = await world.send("c1", "hello");
+    expect(checkedAgents(world)).toEqual(["general", "explore"]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.agent).toBe("general");
+  });
+
+  test("a subagent whose agent keeps changing is refused, with nothing sent", async () => {
+    // Every check sees it switched to an agent no check has covered yet.
+    const world = waking();
+    let checks = 0;
+    world.permission = async () => {
+      checks += 1;
+      await world.update("c1", { agent: `agent-${checks}` });
+    };
+    const error = await world.refused("c1", "hello");
+    expect(error.message).toBe(
+      "The agent of subagent c1 kept changing while this call was checked. Nothing was sent.",
+    );
+    expect(checkedAgents(world)).toEqual(["general", "agent-1", "agent-2"]);
+    expectUnchanged(world);
+  });
+
+  test("a subagent whose agent keeps changing during a model switch is refused for its agent, with nothing switched", async () => {
+    // It finishes its run after the first read, so the checks of its agent for the wake start while
+    // the call is checked, and they run out before the replans that each change of agent causes.
+    const world = waking({ states: ["running", "idle"] });
+    let checks = 0;
+    world.permission = async () => {
+      checks += 1;
+      await world.update("c1", { agent: `agent-${checks}` });
+    };
+    const error = await world.refused("c1", {
+      model: "openai/gpt-5#high",
+      message: "hello",
+    });
+    expect(error.message).toBe(
+      `The agent of subagent c1 kept changing while this call was checked. ${NOTHING}`,
+    );
+    expect(checkedAgents(world)).toEqual(["general", "agent-1"]);
+    expectUnchanged(world);
+  });
+
+  test("a subagent that finishes its run while its agent switch is checked is switched and woken", async () => {
+    const world = waking({ states: ["running", "idle", "idle", "running"] });
+    const { output } = await world.send("c1", {
+      agent: "explore",
+      message: "hello",
+    });
+    expect(checkedAgents(world)).toEqual(["explore"]);
+    expect(world.switcher.switches).toEqual([
+      { sessionID: "c1", agent: "explore" },
+    ]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+  });
+
+  test("a subagent switched away from the agent asked for, which it ran when the call began, is switched back and woken", async () => {
+    const world = waking();
+    world.permission = async () => {
+      await world.update("c1", { agent: "explore" });
+    };
+    const { output, content } = await world.send("c1", {
+      agent: "general",
+      message: "hello",
+    });
+    expect(checkedAgents(world)).toEqual(["general"]);
+    expect(world.switcher.switches).toEqual([
+      { sessionID: "c1", agent: "general" },
+    ]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+    expect(content).toStartWith(
+      'Switched c1 (general, "Add CSV export") from agent explore to general. Message sent.',
+    );
+  });
+
+  test("a subagent that finishes its run while a model switch is checked is woken only once its agent is checked", async () => {
+    const world = waking({ states: ["running", "idle"] });
+    let switchedWhenChecked: unknown[] | undefined;
+    world.permission = async () => {
+      switchedWhenChecked = [...world.switcher.switches];
+    };
+    const { output } = await world.send("c1", {
+      model: "openai/gpt-5#high",
+      message: "hello",
+    });
+    expect(checkedAgents(world)).toEqual(["general"]);
+    expect(switchedWhenChecked).toEqual([]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+  });
+});
+
+/** Runs `meanwhile` right after c1's model is switched, as something acting during the switch would. */
+function afterModelSwitch(
+  world: World,
+  meanwhile: () => Promise<unknown>,
+): void {
+  const switchModel = world.switcher.switchModel.bind(world.switcher);
+  world.switcher.switchModel = async (sessionID, model) => {
+    await switchModel(sessionID, model);
+    await meanwhile();
+  };
+}
+
+describe("waking: after a switch", () => {
+  const MODEL_SWITCH: Fields = {
+    model: "openai/gpt-5#high",
+    message: "hello",
+  };
+  const UNSENT =
+    "Switched c1 from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high, but your message could not be sent";
+  /** Why the message was withheld from a subagent found running `what` instead of what was set. */
+  const replaced = (what: string) =>
+    `it was switched to ${what} meanwhile, so the switch this call made may have been replaced. To deliver the message, call subagent_send again with the message, and with model or agent if you still want it switched.`;
+  /** Why the message was withheld when reading `what` failed with `error`. */
+  const unread = (what: string, error: string) =>
+    `${what} could not be read: ${error}. The switch stays in effect from its next model request. To deliver the message, call subagent_send again without model or agent.`;
+
+  test.each<[string, (world: World) => Promise<unknown>, string]>([
+    [
+      "stopped",
+      (world) => world.stop("c1"),
+      `it was stopped meanwhile. The switch stays in effect from its next model request. ${CONTINUE_OWN_NOTE}`,
+    ],
+    [
+      "deleted",
+      async (world) => world.reader.remove("c1"),
+      "it was deleted meanwhile.",
+    ],
+    [
+      "left with no recorded agent",
+      (world) => world.update("c1", { agent: undefined }),
+      "its agent is no longer recorded, so the switch this call made may have been replaced, and waking it needs a permission check for an agent. To deliver the message, call subagent_send again with an agent and the message, or continue it with subagent.",
+    ],
+    [
+      "moved to an agent the call did not check",
+      (world) => world.update("c1", { agent: "scout" }),
+      replaced("agent scout"),
+    ],
+    [
+      "moved to another model",
+      (world) => world.update("c1", { model: SONNET }),
+      replaced("model anthropic/claude-sonnet-4-5"),
+    ],
+    [
+      "moved to another variant of the model",
+      (world) => world.update("c1", { model: GPT5_LOW }),
+      replaced("model openai/gpt-5#low"),
+    ],
+    [
+      "moved to the model without a variant",
+      (world) =>
+        world.update("c1", { model: { providerID: "openai", id: "gpt-5" } }),
+      replaced("model openai/gpt-5"),
+    ],
+    [
+      "left with no recorded model",
+      (world) => world.update("c1", { model: undefined }),
+      replaced("its default model"),
+    ],
+    [
+      "moved to another agent and model",
+      (world) => world.update("c1", { agent: "scout", model: SONNET }),
+      replaced("agent scout and model anthropic/claude-sonnet-4-5"),
+    ],
+    [
+      "whose record cannot be read",
+      async (world) => world.reader.failingGets.add("c1"),
+      unread("its record", "get c1 failed"),
+    ],
+    [
+      "whose stop cannot be read",
+      async (world) => {
+        world.latch.isActive = () =>
+          Promise.reject(new Error("storage unavailable"));
+      },
+      unread("whether it is stopped", "storage unavailable"),
+    ],
+    [
+      "whose run state cannot be read",
+      async (world) => {
+        world.runState.observe = () =>
+          Promise.reject(new Error("probe failed"));
+      },
+      unread("its run state", "probe failed"),
+    ],
+  ])(
+    "withholds the message from a subagent %s after the switch, saying what was switched",
+    async (_, meanwhile, why) => {
+      const world = waking();
+      afterModelSwitch(world, () => meanwhile(world));
+      const error = await world.refused("c1", MODEL_SWITCH);
+      expect(error.message).toBe(`${UNSENT}: ${why}`);
+      expect(world.switcher.switches).toEqual([
+        { sessionID: "c1", model: GPT5_HIGH },
+      ]);
+      expect(world.messenger.posts).toEqual([]);
+    },
+  );
+
+  describe("of a subagent no longer idle with a recorded end, which is not woken", () => {
+    const REDIRECT =
+      "Sending never interrupts; to redirect it right away, stop it with subagent_stop and continue it with subagent.";
+    /** The note sentence for a subagent found running `what` instead of what the call set. */
+    const nowRuns = (what: string) =>
+      `It now runs ${what}, so the switch this call made may have been replaced.`;
+
+    test.each<[string, ScriptedState, SendOutput["status"], string]>([
+      [
+        "running",
+        "running",
+        "sent",
+        "It uses the new model from its next model request.",
+      ],
+      [
+        "in an unknown run state",
+        "unknown",
+        "sent",
+        "It uses the new model from its next model request.",
+      ],
+      [
+        "idle although its last run recorded no end",
+        "unended",
+        "queued",
+        "When it is next continued, it runs with the new model.",
+      ],
+    ])(
+      "posts the message to a subagent %s by then that runs what the call set, saying when the switch applies",
+      async (_, state, status, effect) => {
+        // Idle before the switch; `state` from the check after it on.
+        const world = waking({ states: ["idle", "idle", state] });
+        const { output } = await world.send("c1", MODEL_SWITCH);
+        expect(world.switcher.switches).toEqual([
+          { sessionID: "c1", model: GPT5_HIGH },
+        ]);
+        expect(resumes(world)).toEqual([false]);
+        expect(output.status).toBe(status);
+        expect(output).not.toHaveProperty("replaced");
+        expect(output.note).toContain(effect);
+        expect(output.note).not.toContain("may have been replaced");
+      },
+    );
+
+    test.each<[string, Partial<Pick<SessionInfo, "agent" | "model">>, string]>([
+      ["another agent", { agent: "scout" }, "agent scout"],
+      ["no recorded agent", { agent: undefined }, "its default agent"],
+      ["another model", { model: SONNET }, "model anthropic/claude-sonnet-4-5"],
+      [
+        "another variant of the model",
+        { model: GPT5_LOW },
+        "model openai/gpt-5#low",
+      ],
+      ["no recorded model", { model: undefined }, "its default model"],
+      [
+        "another agent and model",
+        { agent: "scout", model: SONNET },
+        "agent scout and model anthropic/claude-sonnet-4-5",
+      ],
+    ])(
+      "posts the message to a running subagent found with %s, saying it may have replaced the switch instead of when the switch applies",
+      async (_, change, replaced) => {
+        const world = waking({ states: ["idle", "idle", "running"] });
+        afterModelSwitch(world, () => world.update("c1", change));
+        const { output } = await world.send("c1", MODEL_SWITCH);
+        expect(resumes(world)).toEqual([false]);
+        expect(output.status).toBe("sent");
+        expect(output.replaced).toBe(replaced);
+        expect(output.note).toBe(
+          `${nowRuns(replaced)} It reads your message once its current model response finishes. ${REDIRECT}`,
+        );
+      },
+    );
+
+    test("reports a queued message without saying the next run uses the switch, and the agent this call set", async () => {
+      const world = waking({ states: ["idle", "idle", "unended"] });
+      afterModelSwitch(world, () => world.update("c1", { agent: "scout" }));
+      const { output, content } = await world.send("c1", MODEL_SWITCH);
+      expect(output).toMatchObject({
+        status: "queued",
+        agent: "general",
+        replaced: "agent scout",
+      });
+      expect(output.note).toBe(
+        `${nowRuns("agent scout")} It finished its run before reading your message, so the message waits in its queue and is delivered when it is next continued. To continue it now, call subagent with its sessionID.`,
+      );
+      expect(content).toBe(
+        `Switched c1 (general, "Add CSV export") from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high. Message queued. ${output.note}`,
+      );
+    });
+
+    test("reports a delivered message without saying its later requests use the switch", async () => {
+      const world = waking({
+        states: ["idle", "idle", "running"],
+        context: [synthetic(POSTED)],
+      });
+      afterModelSwitch(world, () => world.update("c1", { model: SONNET }));
+      const { output } = await world.send("c1", MODEL_SWITCH);
+      expect(output.status).toBe("delivered");
+      expect(output.note).toBe(
+        `${nowRuns("model anthropic/claude-sonnet-4-5")} It has already read your message.`,
+      );
+    });
+
+    const KEEP_AGENT =
+      "If you continue it later with subagent, pass agent explore: any other agent name switches its agent again.";
+
+    test("puts the sentence after the switch's facts and before what it says about the message, with no advice on keeping the agent", async () => {
+      const world = waking({ states: ["idle", "idle", "running"] });
+      const switchAgent = world.switcher.switchAgent.bind(world.switcher);
+      world.switcher.switchAgent = async (sessionID, agent) => {
+        await switchAgent(sessionID, agent);
+        await world.update("c1", { agent: "scout" });
+      };
+      const { output } = await world.send("c1", {
+        agent: "explore",
+        message: "hello",
+      });
+      expect(output.replaced).toBe("agent scout");
+      expect(output.note).toBe(
+        `It keeps model anthropic/claude-sonnet-4-5, since agent explore has no configured model. ${nowRuns("agent scout")} It reads your message once its current model response finishes. ${REDIRECT}`,
+      );
+      expect(output.note).not.toContain(KEEP_AGENT);
+    });
+
+    test("advises on keeping the new agent when the subagent still runs it", async () => {
+      const world = waking({ states: ["idle", "idle", "running"] });
+      const { output } = await world.send("c1", {
+        agent: "explore",
+        message: "hello",
+      });
+      expect(output).not.toHaveProperty("replaced");
+      expect(output.note).toBe(
+        `It keeps model anthropic/claude-sonnet-4-5, since agent explore has no configured model. It reads your message once its current model response finishes. It uses the new agent from its next model request. ${REDIRECT} ${KEEP_AGENT}`,
+      );
+    });
+  });
+
+  test("wakes a subagent whose record names the default variant of a model asked for without one", async () => {
+    const world = waking();
+    afterModelSwitch(world, () =>
+      world.update("c1", {
+        model: { providerID: "openai", id: "gpt-5", variant: "default" },
+      }),
+    );
+    const { output } = await world.send("c1", {
+      model: "openai/gpt-5",
+      message: "hello",
+    });
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+  });
+
+  test("expects the configured model an agent switch brought, and withholds the message when it was replaced", async () => {
+    const world = waking();
+    afterModelSwitch(world, () => world.update("c1", { model: SONNET }));
+    const error = await world.refused("c1", {
+      agent: "reviewer",
+      message: "hello",
+    });
+    expect(error.message).toBe(
+      `Switched c1 from agent general to reviewer and from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high, but your message could not be sent: ${replaced("model anthropic/claude-sonnet-4-5")}`,
+    );
+    expect(world.messenger.posts).toEqual([]);
+  });
+
+  test("is not checked again when the call switches nothing", async () => {
+    // A check after a switch would observe it running and post the message without waking it.
+    const world = waking({ states: ["idle", "idle", "running"] });
+    const { output } = await world.send("c1", {
+      agent: "general",
+      message: "hello",
+    });
+    expect(world.switcher.switches).toEqual([]);
+    expect(resumes(world)).toEqual([true]);
+    expect(output.status).toBe("woke");
+  });
+});
+
+describe("whether the host reports a run a plugin starts to the subagent's parent", () => {
+  test.each<[string | undefined, boolean]>([
+    ["2.3.0", true],
+    ["2.5.1", true],
+    ["2.10.0", true],
+    ["3.0.0", true],
+    ["2.4.0-beta.1", true],
+    ["2.3.1-rc.1", true],
+    ["2.3.0+build", true],
+    ["2.4.0+build.7", true],
+    ["2.3.0-beta.1", false],
+    [" 2.3.0\n", true],
+    ["2.2.9", false],
+    ["1.40.0", false],
+    ["0.0.0-dev-202612141200", false],
+    ["2.3", false],
+    ["v2.3.0", false],
+    ["", false],
+    [undefined, false],
+  ])("for version %p is %p", (version, expected) => {
+    expect(reportsPluginRuns(version)).toBe(expected);
   });
 });
 

@@ -382,6 +382,28 @@ describe("subagent_send", () => {
     expect(world.messenger.posts).toEqual([]);
   });
 
+  test("wakes an idle subagent whose run ended, when waking is on", async () => {
+    const world = new ToolWorld().add(C1, {
+      agent: "general",
+      busy: NOW - HOUR,
+      idle: NOW - 5 * MINUTE,
+    });
+    const { output } = await world.send(C1, "hello", { wakeIdle: true });
+    expect(output.status).toBe("woke");
+    expect(world.messenger.posts.map((post) => post.resume)).toEqual([true]);
+  });
+
+  test("still refuses a subagent whose last run recorded no end, when waking is on", async () => {
+    const world = unended();
+    const error = await world.failure(() =>
+      world.send(C1, "hello", { wakeIdle: true }),
+    );
+    expect(error.message).toStartWith(
+      `Subagent ${C1} is not running, so nothing was sent: OpenCode reports it idle, but its last run recorded no end`,
+    );
+    expect(world.messenger.posts).toEqual([]);
+  });
+
   test("says when an idle subagent went idle", async () => {
     const world = new ToolWorld().add(C1, { idle: NOW - 5 * MINUTE });
     const error = await world.failure(() => world.send(C1));

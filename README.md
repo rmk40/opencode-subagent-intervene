@@ -13,8 +13,8 @@ OpenCode 2 lets an agent hand work to subagents, including background ones that 
 the parent does something else. A person can stop one by pressing `ctrl+d` in the TUI's Subagents
 tab or with the stop button in the web app. On a default install the agent can't, so an agent
 working on its own has to wait out a subagent that went the wrong way, or stop everything.
-OpenCode 2.4 added a Code Mode tool that interrupts a session, but it sits behind an experimental
-flag and doesn't keep the session stopped (see
+OpenCode 2.4 added a Code Mode tool that interrupts a session, offered by default since 2.4.6, but
+it doesn't keep the session stopped (see
 [How does this compare with `opencode.session.interrupt`?](#how-does-this-compare-with-opencodesessioninterrupt)).
 This plugin adds that control, plus the visibility an agent needs to use it well.
 
@@ -40,7 +40,8 @@ A few things make that work in practice:
 - **The parent can redirect without stopping.** `subagent_send` puts a message in a running
   subagent's queue. The subagent reads it as soon as its current tool calls finish, and nothing it
   was doing is thrown away. The same call can move the subagent to another model or agent from its
-  next model request.
+  next model request. On OpenCode 2.3 and later a message also wakes an idle subagent the parent
+  launched. Its reply comes back to the parent as a subagent report when its new run ends.
 - **The parent hears when a subagent is stuck.** A subagent waiting on a permission prompt or a
   question can sit there for hours if nobody is watching. After a minute, the plugin tells the
   parent, which can then tell you or stop it. A subagent that shows no progress for ten minutes
@@ -95,7 +96,7 @@ opens loads its own copy of the plugin, and a stop is only kept while at least o
 | Tool                | How the model calls it          | What it does                                                                                       |
 | ------------------- | ------------------------------- | -------------------------------------------------------------------------------------------------- |
 | `subagent_stop`     | Direct tool, next to `subagent` | Stops subagents and everything they launched                                                       |
-| `subagent_send`     | Direct tool, next to `subagent` | Sends a running subagent a message or switches its model or agent without stopping it              |
+| `subagent_send`     | Direct tool, next to `subagent` | Messages or switches a running subagent without stopping it. From 2.3 wakes idle ones you launched |
 | `subagents.list`    | Code Mode                       | Lists your subagents with run state, last activity, last outcome, cost, tokens, and directory      |
 | `subagents.inspect` | Code Mode                       | Shows one subagent's run times, running tools, latest text and error, pending prompts, and summary |
 | `context_status`    | Direct tool                     | Reports the caller's last measured context usage and model limits                                  |
@@ -249,15 +250,46 @@ seen some.
 | `delivered`   | It already read the message, and may have finished its run since                                                                        |
 | `queued`      | It finished its run without reading the message; the message is delivered when the subagent is continued                                |
 | `unconfirmed` | It finished its run, and whether it read the message first can't be checked; if it didn't, the message is delivered when it's continued |
+| `woke`        | It was idle, so the message started a new run of it. Its reply reaches the parent as a subagent report when that run ends               |
 
 A call that switches the model or agent without a message has no `status`.
 
-`subagent_send` refuses a subagent that is idle or stopped, and sends nothing. Continue those with
-`subagent` and their session ID instead. A message from the plugin can't start a run that reports
-back to the parent; only `subagent` can. An idle refusal says how long ago the subagent went
-idle, or that the time wasn't recorded. When the call asked for a switch, the refusal also says
-how to continue a subagent you launched under another model, with `subagent`, its session ID, an
-`agent` and a `model`.
+From OpenCode 2.3, a message to an idle subagent you launched wakes it. The subagent starts a new
+run that reads the message. When that run ends, OpenCode reports its reply to the parent as a
+subagent report, the same as for a run started with `subagent`, so the parent doesn't need to
+continue the subagent with `subagent`. Before OpenCode 2.3 such a run never reports back, so the
+plugin wakes nothing on those versions. The plugin reads OpenCode's version when it loads. A
+version it can't read, a prerelease of 2.3.0 such as `2.3.0-beta.1` and a development build's
+`0.0.0-dev` version count as older than 2.3. A prerelease of a later version, such as
+`2.4.0-beta.1`, doesn't.
+
+```text
+Message sent to ses_8a0d2c71bffeTz4WqLx9mNc5Hd (general, "Add CSV export"). It was idle, so your message started a new run of it. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.
+```
+
+Right after a wake, the result's `state` can still read `idle`, because the new run may not have
+started yet.
+
+Waking a subagent runs its agent as a subagent again, so the plugin first checks OpenCode's
+`subagent` permission for that agent, as described under
+[Switching the model or agent](#switching-the-model-or-agent). It asks about each agent at most
+once per call. A call that switches the agent checks the new agent, makes the switch and then wakes
+the subagent, so the new run uses the new agent and model. A permission prompt can wait on a
+person, so the plugin then reads the subagent's record, stop and run state again, the same as
+before a switch.
+
+`subagent_send` refuses a stopped subagent and sends nothing. Continue it with `subagent` and its
+session ID instead. It also refuses an idle subagent it can't wake. Before OpenCode 2.3 that is
+every idle subagent. From 2.3 it is an idle subagent launched by one of your subagents, since a
+run it starts would report to its own parent instead of you. That refusal names the parent, which
+is the one that can continue it. A call without a message doesn't wake anything either. Its
+refusal says that the same call with a message would switch the subagent and wake it. A subagent
+with no agent recorded is woken only when the call names an `agent`, since waking needs a
+permission check for an agent and the named one is the one checked. Otherwise its refusal says
+that waking it needs an agent. An idle refusal says how long ago the subagent went idle, or that
+the time wasn't recorded. When the call asked for a switch, the refusal also says how to continue
+a subagent you launched under another model, with `subagent`, its session ID, an `agent` and a
+`model`.
 
 A subagent that OpenCode reports idle although its last run recorded no end is refused the same
 way, because nothing would read the message until it is continued:
@@ -319,20 +351,45 @@ longer. So once every check passes, the plugin reads the subagent's record again
 model changed in the meantime, the plugin plans the switch again from that record, so the result
 names what the subagent had right before the switch. It refuses the call if the subagent already
 ran the agent you asked for and someone switched it away meanwhile, since switching it back needs
-a permission check the call didn't make. It also refuses when the subagent is still being switched
-after two new plans. Last, just before the first change, it checks that the subagent isn't
-stopped and is still running. If any of these checks fails, it refuses the call, with nothing
-switched or sent.
+a permission check the call didn't make. A call that checked that agent to wake the subagent goes
+ahead. It also refuses when the subagent is still being switched after two new plans. Last, just
+before the first change, it checks that the subagent isn't stopped and is still running, or idle
+when the call can wake it. When the call wakes a subagent that finished its run or moved to
+another agent in the meantime, the plugin first checks the permission for the agent the new run
+will use, if the call hasn't checked that agent yet. It refuses the call when that agent is still
+changing after two such checks, a limit kept apart from the two new plans. If any of these checks
+fails, it refuses the call, with nothing switched or sent.
 
 The plugin then switches the agent and then the model before it queues the message. If a switch
 fails, nothing is sent. The error says what was switched before the failure. If the message fails
 after the switch, the error says the switch stays in effect and the message wasn't sent.
 
-From OpenCode 2.2 through 2.4, a session reads its agent and model each time a step or a retry
-starts. A running subagent makes its next model request with the new agent and model. Tool calls
-in flight finish first, the same as before it reads a message. A model response in flight
-finishes on the old model. The step that reads the message normally uses the new ones too, with
-one exception described under [Limits](#limits).
+Switching takes a moment too. So when the message is to wake the subagent, the plugin reads its
+record, then its stop, then its run state once more after the switch. It doesn't send the message
+when the subagent was stopped in the meantime or when one of these reads fails. The error says
+what the call switched.
+
+If the subagent is still idle with a recorded end, the plugin checks that it still runs what the
+call set. That is the agent the call switched to or checked, plus any model the call switched to.
+When someone switched it to another agent or model in the meantime, the plugin doesn't send the
+message. The error names what the subagent runs now and says the call's switch may have been
+replaced.
+
+In every other case the plugin neither wakes the subagent nor makes that check. That covers a
+subagent that started running in the meantime, one whose run state can't be determined and one
+OpenCode reports idle with no recorded end. The message goes into its queue the same as for any
+running subagent. If the record shows an agent or model other than what the call set, the
+structured result names it in `replaced` and the note adds a sentence like this one.
+
+```text
+It now runs agent scout, so the switch this call made may have been replaced.
+```
+
+From OpenCode 2.2, a session reads its agent and model each time a step or a retry starts. A
+running subagent makes its next model request with the new agent and model. Tool calls in flight
+finish first, the same as before it reads a message. A model response in flight finishes on the
+old model. The step that reads the message normally uses the new ones too, with one exception
+described under [Limits](#limits).
 
 ```text
 Switched ses_8a0d2c71bffeTz4WqLx9mNc5Hd (general, "Add CSV export") from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high. Message sent. It reads your message after its current tool calls finish: shell (running 47m). It uses the new model from its next model request. Sending never interrupts; to redirect it right away, stop it with subagent_stop and continue it with subagent.
@@ -798,9 +855,10 @@ the agent the same control, and keeps the subagent from being woken up again aft
 ### How does this compare with `opencode.session.interrupt`?
 
 OpenCode 2.4 added `opencode.session.interrupt`, a Code Mode tool that interrupts a session and
-every session below it and cancels their background shells. Release builds offer it only when the
-experimental `full_codemode` flag is on, set with `experimental.full_codemode: true` in your config
-or `OPENCODE_FLAGS=full_codemode`. It interrupts once. It doesn't keep the session stopped when
+every session below it and cancels their background shells. From 2.4.6 it's offered by default.
+Before that, release builds offered it only with the experimental `full_codemode` flag on, set with
+`experimental.full_codemode: true` in your config or `OPENCODE_FLAGS=full_codemode`. It interrupts
+once. It doesn't keep the session stopped when
 background work wakes it, tell the session why it was stopped or report a result for each session.
 It accepts any session except the caller and the sessions above it.
 
@@ -818,6 +876,10 @@ an agent, a prompt and optionally a `model`. That works only for direct children
 prompt and switches the subagent's agent whenever the agent name differs from its current one,
 along with the model when that agent has one configured. `subagent_send` reaches subagents your
 subagents launched, switches nothing unless asked and can switch without a message.
+
+On OpenCode 2.3 and later the same call also reaches an idle subagent you launched. The message
+wakes it and starts a new run, whose reply reaches you as a subagent report when that run ends.
+You don't need to continue the subagent with `subagent`.
 
 ### Why does a stopped subagent start running again?
 
@@ -840,8 +902,9 @@ were called tasks and plugins use a different API.
 - **Background shells keep running.** A shell a subagent started in the background isn't cancelled
   when the subagent stops; OpenCode gives plugins no way to do that
   ([#60107](https://github.com/anomalyco/opencode/issues/60107)). When the shell finishes and wakes
-  the subagent, the plugin stops that run. With the `full_codemode` flag on, OpenCode's own
-  `opencode.session.interrupt` cancels these shells.
+  the subagent, the plugin stops that run. OpenCode's own `opencode.session.interrupt` cancels these
+  shells. It's offered by default from OpenCode 2.4.6 and needs the `full_codemode` flag before
+  that.
 - **The parent hears about each run the plugin stops.** From OpenCode 2.3, OpenCode reports every
   run of a subagent that ends to its parent. Plugins can't hold that report back. Each run the
   plugin stops in a stopped subagent sends the parent another cancelled notice. An idle parent
@@ -895,6 +958,11 @@ were called tasks and plugins use a different API.
   while that call was already running, or OpenCode's event stream broke during it, the parent gets
   the notice anyway. From OpenCode 2.3, `subagent` always runs in the background, so no parent
   waits on a subagent this way.
+- **A stop can land just as a message wakes a subagent.** The plugin checks a subagent's stop,
+  agent and run state right before it posts a message that wakes it. A stop or a switch that lands
+  between that check and OpenCode admitting the message can still let the message start a run.
+  OpenCode gives plugins no way to close that gap. With stops kept, the plugin interrupts that run
+  like any other run that starts in a stopped subagent.
 - **A notice can wake a parent that is itself a subagent.** If that parent is idle, the notice
   starts a run. Before OpenCode 2.3, that run's result doesn't reach the parent above it, the same
   as with OpenCode's own completion notices. From 2.3, OpenCode reports it to the parent above like
@@ -972,9 +1040,10 @@ includes every running one in practice. Follow `nextCursor` to read the rest, or
 unread for 30 minutes, or the call reached another project's copy of the plugin. List again
 without `cursor`.
 
-**`subagent_send` says the subagent is idle.** It finished, or was never started. Continue it with
-`subagent`, its session ID, and your message. To continue it under another model, add `model` to
-that call.
+**`subagent_send` says the subagent is idle.** It finished, or was never started. From OpenCode 2.3
+a message wakes an idle subagent you launched, but a switch without a message never does. When the
+call can't wake the subagent, continue it with `subagent`, its session ID and your message. To
+continue it under another model, add `model` to that call.
 
 **A subagent shows as running for hours with nothing happening.** Check it with
 `subagents.inspect`. If OpenCode failed to record the end of its run, the plugin finds that out

@@ -33,6 +33,27 @@ export const SCAN_PAGE_SIZE = 1000;
 /** Permission action checked before a stop when `confirmStop` is on. */
 export const STOP_PERMISSION = "subagent_stop";
 
+/**
+ * Whether OpenCode of `version`, as `ctx.app.version` gives it, reports a run that a plugin's message
+ * starts in an idle subagent to the subagent's parent, the way it reports a run its `subagent` tool
+ * starts. OpenCode does from 2.3.0. Before that such a run has no subagent job, so its result
+ * reaches no one. True for a semver version at or after 2.3.0, and false for a missing version, for
+ * one that isn't `major.minor.patch` with an optional prerelease and build suffix, and for one
+ * before 2.3.0. Semver orders a prerelease before its release, so `2.3.0-beta.1` counts as before
+ * 2.3.0, while `2.4.0-beta.1` doesn't. Dev builds, versioned `0.0.0-dev-…`, count as before 2.3.0.
+ */
+export function reportsPluginRuns(version: string | undefined): boolean {
+  if (version === undefined) return false;
+  const match = /^(\d+)\.(\d+)\.(\d+)(-[^+]*)?(?:\+.*)?$/.exec(version.trim());
+  if (match === null) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  const patch = Number(match[3]);
+  if (major !== 2) return major > 2;
+  if (minor !== 3) return minor > 3;
+  return patch > 0 || match[4] === undefined;
+}
+
 export interface Host {
   readonly reader: SessionReader;
   readonly models: ModelReader;

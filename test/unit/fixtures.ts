@@ -194,8 +194,13 @@ export class RecordingMessenger implements SessionMessenger {
   }
 }
 
-/** Catalogs to switch to, and every switch made. Each entry of `failing` makes that call reject. */
+/**
+ * Catalogs to switch to, and every switch made. Each entry of `failing` makes that call reject. With
+ * `sessions`, a switch also changes the session's stored agent or model, as the host's does.
+ */
 export class RecordingSwitcher implements SessionSwitcher {
+  constructor(private readonly sessions?: FakeSessionReader) {}
+
   /** The plugin instance's directory; `sessionInfo` puts sessions here by default. */
   directory = "/work";
   agentCatalog: CatalogAgent[] = [];
@@ -222,11 +227,21 @@ export class RecordingSwitcher implements SessionSwitcher {
   async switchAgent(sessionID: SessionID, agent: string): Promise<void> {
     if (this.failing.has("switchAgent")) throw new Error("switchAgent failed");
     this.switches.push({ sessionID, agent });
+    await this.store(sessionID, { agent });
   }
 
   async switchModel(sessionID: SessionID, model: ModelRef): Promise<void> {
     if (this.failing.has("switchModel")) throw new Error("switchModel failed");
     this.switches.push({ sessionID, model });
+    await this.store(sessionID, { model });
+  }
+
+  private async store(
+    sessionID: SessionID,
+    change: Pick<SessionInfo, "agent"> | Pick<SessionInfo, "model">,
+  ): Promise<void> {
+    const info = await this.sessions?.get(sessionID);
+    if (info !== undefined) this.sessions?.put({ ...info, ...change });
   }
 }
 

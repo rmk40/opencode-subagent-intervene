@@ -81,6 +81,34 @@ export async function instanceFor(
   }
 }
 
+/** The OpenCode version a probe instance runs in, as its plugin context gives it; undefined without one. */
+export async function hostVersion(
+  instance: Instance,
+): Promise<string | undefined> {
+  const info = await call<{ readonly app?: { readonly version?: unknown } }>(
+    instance,
+    "info",
+  );
+  const version = info.app?.version;
+  return typeof version === "string" ? version : undefined;
+}
+
+/**
+ * Whether OpenCode `version` reports a run that a plugin's message starts in an idle subagent to the
+ * subagent's parent, as it does from 2.3.0, so subagent_send wakes an idle subagent the caller
+ * launched. False for a version that does not start with `major.minor.patch`, and for a prerelease
+ * of 2.3.0, which semver orders before it.
+ */
+// Re-implements the gate in src/host.ts on purpose, so scenarios check the plugin against their own oracle.
+export function reportsWokenRuns(version: string | undefined): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version ?? "");
+  if (match === null) return false;
+  // Negative before 2.3.0, zero at it, positive after it.
+  const order =
+    Number(match[1]) - 2 || Number(match[2]) - 3 || Number(match[3]);
+  return order > 0 || (order === 0 && match[4] === undefined);
+}
+
 export class ControlError extends Error {}
 
 /** Calls one control operation on a probe plugin instance. */

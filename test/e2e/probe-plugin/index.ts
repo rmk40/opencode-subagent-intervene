@@ -312,7 +312,12 @@ export default Plugin.define({
     });
 
     const handlers: Record<string, (args: unknown) => Promise<unknown>> = {
-      info: async () => ({ instance, location, pid: process.pid }),
+      info: async () => ({
+        instance,
+        location,
+        pid: process.pid,
+        app: ctx.app,
+      }),
       get: async (args) => ctx.session.get({ sessionID: sid(args) }),
       list: async (args) => {
         const parentID = text(args, "parentID");

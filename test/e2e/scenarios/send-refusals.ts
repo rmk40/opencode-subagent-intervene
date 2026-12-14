@@ -1,6 +1,8 @@
-// subagent_send refuses a subagent that is not running. An idle child, one that finished its run,
-// is refused as idle; a child stopped with subagent_stop is refused as stopped. Nothing reaches
-// either: no inbox item, no run, no model request. The refused send leaves the stop latch active.
+// subagent_send refuses a subagent it cannot reach. An idle child, one that finished its run, is
+// refused as idle: before OpenCode 2.3 a message to it is refused, and from 2.3, where a message
+// wakes it, a switch without a message is refused, with nothing switched. A child stopped with
+// subagent_stop is refused as stopped. Nothing reaches either: no inbox item, no run, no model
+// request. The refused send leaves the stop latch active.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Option, Stream } from "effect";
@@ -15,6 +17,7 @@ import {
   events,
   finishScenario,
   forSession,
+  hostVersion,
   instanceFor,
   isBusy,
   LIST_SUBTREE_CODE,
@@ -26,6 +29,7 @@ import {
   readLlm,
   readLog,
   recordRequest,
+  reportsWokenRuns,
   runDir,
   takeCall,
   toolCallResponse,
@@ -53,6 +57,8 @@ export default OpenCodeDriver.use(
       const shells = yield* tools.control("shell");
       let idleChild = "";
       let stoppedChild = "";
+      // Whether the host reports a woken run to the parent, so a message to the idle child wakes it.
+      let wakes = false;
 
       yield* llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
@@ -88,10 +94,13 @@ export default OpenCodeDriver.use(
               background: true,
             });
           if (last.text.includes("CMD-SEND-IDLE"))
-            return toolCallResponse("p_send_idle", "subagent_send", {
-              sessionID: idleChild,
-              message: MESSAGE,
-            });
+            return toolCallResponse(
+              "p_send_idle",
+              "subagent_send",
+              wakes
+                ? { sessionID: idleChild, agent: "explore" }
+                : { sessionID: idleChild, message: MESSAGE },
+            );
           if (last.text.includes("CMD-SEND-STOPPED"))
             return toolCallResponse("p_send_stopped", "subagent_send", {
               sessionID: stoppedChild,
@@ -128,6 +137,12 @@ export default OpenCodeDriver.use(
         op: string,
         args: Record<string, unknown> = {},
       ) => Effect.promise(() => call<T>(instance, op, args));
+      const version = yield* Effect.promise(() => hostVersion(instance));
+      wakes = reportsWokenRuns(version);
+      const storedAgent = (sessionID: string) =>
+        ctl<{ agent?: unknown }>("get", { sessionID }).pipe(
+          Effect.map((info) => info.agent),
+        );
       const toolText = (id: string) =>
         Effect.promise(() =>
           until(`${id} result`, () => capturedToolResult(dir, id), 30_000),
@@ -174,6 +189,7 @@ export default OpenCodeDriver.use(
       );
       yield* Effect.sleep(300);
       yield* settle(parent, idleChild);
+      const idleAgentBefore = yield* storedAgent(idleChild);
 
       const idleSendAt = Date.now();
       yield* prompt(parent, "CMD-SEND-IDLE");
@@ -182,6 +198,7 @@ export default OpenCodeDriver.use(
       yield* Effect.sleep(1500);
       const idleBusy = yield* Effect.promise(() => isBusy(instance, idleChild));
       const idleTraces = traces(idleChild, idleSendAt);
+      const idleAgentAfter = yield* storedAgent(idleChild);
 
       // A stopped child: it held a shell when subagent_stop stopped it.
       yield* prompt(parent, "CMD-LAUNCH-STOP");
@@ -238,6 +255,8 @@ export default OpenCodeDriver.use(
 
       const evidence = {
         dir,
+        version,
+        wakes,
         parent,
         idleChild,
         stoppedChild,
@@ -245,6 +264,8 @@ export default OpenCodeDriver.use(
           resultText: idleText,
           busyAfterSend: idleBusy,
           traces: idleTraces,
+          agentBefore: idleAgentBefore,
+          agentAfter: idleAgentAfter,
         },
         stopped: {
           stopText,
@@ -260,14 +281,22 @@ export default OpenCodeDriver.use(
       const nothingArrived = (t: typeof idleTraces) =>
         t.enqueued.length === 0 && t.runs === 0 && t.requests === 0;
       const checks = {
+        versionKnown: version !== undefined,
         idleRefused: idleText.includes(
-          `Subagent ${idleChild} is idle, so nothing was sent`,
+          wakes
+            ? `Subagent ${idleChild} is idle, so nothing was switched or sent: a switch without a message doesn't start it.`
+            : `Subagent ${idleChild} is idle, so nothing was sent: a message only reaches a running subagent.`,
         ),
-        idleRefusalSaysContinue: idleText.includes(
-          "call subagent with its sessionID",
-        ),
+        idleRefusalSaysContinue:
+          idleText.includes("call subagent with its sessionID") &&
+          (!wakes ||
+            idleText.includes(
+              "call subagent_send again with the same model or agent and a message",
+            )),
         idleNothingArrived: nothingArrived(idleTraces) && !idleBusy,
         idleMessageNotPersisted: !contexts.idle.includes("REFUSED-MESSAGE"),
+        idleAgentKept:
+          idleAgentBefore === "general" && idleAgentAfter === idleAgentBefore,
         stopShellInterrupted: Option.isSome(holdInterrupted),
         stopResultStopped:
           stopText.includes(`- ${stoppedChild}`) &&

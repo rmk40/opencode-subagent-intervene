@@ -1,5 +1,6 @@
-// `subagent_send`: a direct tool next to `subagent_stop`, for telling a running subagent something,
-// or switching its agent or model, without stopping it.
+// `subagent_send`: a direct tool next to `subagent_stop`, for telling a subagent something, or
+// switching its agent or model, without stopping it. Where the host reports woken runs, a message
+// also wakes an idle subagent the caller launched.
 
 import {
   Error as ToolError,
@@ -20,6 +21,7 @@ import type { RunStateTracker } from "@/core/run-state";
 import {
   continueNote,
   MESSAGE_MAX_CODE_POINTS,
+  NOTHING_SENT,
   type SendDeps,
   SendError,
   type SendOptions,
@@ -55,13 +57,18 @@ import {
 
 export const NAME = "subagent_send";
 
+/** The description when an idle subagent is refused. */
 export const DESCRIPTION =
   "Send a message to one of your running subagents without stopping it, for example to correct or add to its instructions, and optionally switch its model or agent. It reaches subagents launched by your subagents too. It never interrupts: the subagent reads the message, and starts using a new model or agent, at its next model request, after its current tool calls finish, or only after someone answers a permission prompt it is waiting on. To redirect a subagent right away, stop it with subagent_stop and continue it with subagent. For an idle subagent, use subagent with its sessionID instead.";
+
+/** The description when a message wakes an idle subagent the caller launched. */
+export const WAKE_DESCRIPTION =
+  "Send a message to one of your subagents without stopping it, for example to correct or add to its instructions, and optionally switch its model or agent. It reaches running subagents launched by your subagents too. It never interrupts: a running subagent reads the message, and starts using a new model or agent, at its next model request, after its current tool calls finish, or only after someone answers a permission prompt it is waiting on. A message to an idle subagent you launched wakes it: it starts a new run that reads your message, and its reply reaches you as a subagent report when that run ends, the same as after subagent. To redirect a running subagent right away, stop it with subagent_stop and continue it with subagent.";
 
 export const Input = Schema.Struct({
   sessionID: Schema.String.annotate({
     description:
-      "The sessionID of a running subagent you launched, or one launched below it. Surrounding whitespace is ignored.",
+      "The sessionID of a subagent you launched, or one launched below it. Surrounding whitespace is ignored.",
   }),
   message: Schema.optionalKey(Schema.String).annotate({
     description: `What to tell it, at most ${MESSAGE_MAX_CODE_POINTS} characters. Line breaks, indentation, lists, and code arrive as you write them. Optional when you give model or agent; give at least one of the three.`,
@@ -88,13 +95,14 @@ export const Output = Schema.Struct({
   sessionID: Schema.String,
   title: Schema.optionalKey(Schema.String),
   agent: Schema.optionalKey(Schema.String).annotate({
-    description: "Its agent, after any switch.",
+    description:
+      "Its agent, after any switch this call made. replaced says when someone else switched it again since.",
   }),
   status: Schema.optionalKey(
-    Schema.Literals(["sent", "delivered", "queued", "unconfirmed"]),
+    Schema.Literals(["sent", "delivered", "queued", "unconfirmed", "woke"]),
   ).annotate({
     description:
-      "sent: it is running, or its state is unknown, and has not read the message yet; it reads it at its next step. delivered: it has already read the message, and may have finished its run since. queued: it finished its run without reading the message, which waits until it is next continued. unconfirmed: it finished its run, and whether it read the message first could not be checked; if it did not, the message waits until it is next continued. Absent when the call carried no message.",
+      "sent: it is running, or its state is unknown, and has not read the message yet; it reads it at its next step. delivered: it has already read the message, and may have finished its run since. queued: it finished its run without reading the message, which waits until it is next continued. unconfirmed: it finished its run, and whether it read the message first could not be checked; if it did not, the message waits until it is next continued. woke: it was idle, and the message started a new run of it; its reply arrives as a subagent report when that run ends. Absent when the call carried no message.",
   }),
   switched: Schema.optionalKey(
     Schema.Struct({
@@ -107,9 +115,13 @@ export const Output = Schema.Struct({
     description:
       "What was switched. It makes its next model request with the new agent and model. Absent when nothing was switched.",
   }),
+  replaced: Schema.optionalKey(Schema.String).annotate({
+    description:
+      'What it runs now where that differs from what this call switched it to, such as "agent scout", "model openai/gpt-5", "its default model" or "agent scout and model openai/gpt-5". Someone else switched it after this call did, so this call\'s switch may have been replaced. Only set when the call meant to wake it but, after the switch, found it running, in an unknown run state or idle with no recorded end, so the message only went in its queue.',
+  }),
   state: RunStateSchema.annotate({
     description:
-      "Its run state right after the message was sent, or after the switch when there was no message.",
+      "Its run state right after the message was sent, or after the switch when there was no message. Right after a message woke it, it can still read idle, because the new run may not have started yet.",
   }),
   activeTools: Schema.Array(Schema.String).annotate({
     description:
@@ -161,27 +173,28 @@ export function sendTool(
 ): Info<typeof Input, typeof Output> {
   return {
     name: NAME,
-    description: DESCRIPTION,
+    description: options.wakeIdle === true ? WAKE_DESCRIPTION : DESCRIPTION,
     input: Input,
     output: Output,
     options: { codemode: false, permission: TOOL_PERMISSION },
     execute: async (input, context) => {
+      const switching = [input.model, input.agent].some(
+        (value) => value !== undefined && value.trim() !== "",
+      );
       try {
         const result = await sendToSubagent(
           deps,
           {
             callerID: context.sessionID,
             signal: context.signal,
-            confirmAgent: (agent) => confirmAgent(deps, context, agent),
+            confirmAgent: (agent) =>
+              confirmAgent(deps, context, agent, switching),
           },
           input,
           options,
         );
         // Core has already recorded a cancelled call as aborted and ignores this result.
         if (result === undefined) {
-          const switching = [input.model, input.agent].some(
-            (value) => value !== undefined && value.trim() !== "",
-          );
           throw new ToolError({
             message: `The call was cancelled; ${switching ? "nothing was switched or sent" : "nothing was sent"}.`,
           });
@@ -201,11 +214,13 @@ export function sendTool(
 /**
  * Asserts the permission for `agent`. A deny rule or a refusal with feedback becomes the call's
  * failure; a plain refusal is rethrown unchanged, because it must end the caller's step.
+ * `switching` says whether the failure names a switch as well as the message.
  */
 async function confirmAgent(
   deps: SendToolDeps,
   context: ToolContext,
   agent: string,
+  switching: boolean,
 ): Promise<void> {
   try {
     await deps.assertSubagent({
@@ -225,7 +240,7 @@ async function confirmAgent(
           ? message
           : `${message}.`;
     throw new SendError(
-      `Running agent ${agent} as a subagent was refused: ${reason} ${NOTHING_SWITCHED}`,
+      `Running agent ${agent} as a subagent was refused: ${reason} ${switching ? NOTHING_SWITCHED : NOTHING_SENT}`,
     );
   }
 }
@@ -258,6 +273,9 @@ const SWITCH_REDIRECT_NOTE =
 const CONTINUE_NOW_NOTE =
   "To continue it now, call subagent with its sessionID.";
 
+const WOKE_NOTE =
+  "When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
+
 /** What a send or switch reported in its note depends on. */
 interface Described {
   readonly target: Descendant;
@@ -265,6 +283,11 @@ interface Described {
   readonly after: RunState;
   /** `agent and model`, `agent` or `model`: what the call changed; undefined when nothing. */
   readonly what: string | undefined;
+  /**
+   * `what` for the sentences that say when the switch takes effect; undefined when nothing was
+   * switched or someone may have replaced the switch since, as `replaced` reports.
+   */
+  readonly effect: string | undefined;
   /** Sentences about what the call asked for that it did not change, or where a model came from. */
   readonly facts: readonly string[];
   /** For a direct child whose agent changed: how continuing it with `subagent` keeps that agent. */
@@ -272,11 +295,13 @@ interface Described {
 }
 
 /**
- * Classifies the send from the target's messages read after the second observation: a message
- * among them has been read; otherwise a running target reads it at its next step, and an idle one
- * has not read it. The messages are those since the last compaction, so when they cannot be read,
- * or include a completed compaction that started at or after the message was admitted, an idle
- * target's delivery cannot be checked. A call with no message reports when the switch takes effect.
+ * Classifies the send. A message that woke an idle target starts the run that reads it, so it is
+ * reported as such without reading the target's messages. Otherwise the send is classified from
+ * the target's messages read after the second observation: a message among them has been read;
+ * otherwise a running target reads it at its next step, and an idle one has not read it. The
+ * messages are those since the last compaction, so when they cannot be read, or include a completed
+ * compaction that started at or after the message was admitted, an idle target's delivery cannot be
+ * checked. A call with no message reports when the switch takes effect.
  */
 async function describeResult(
   deps: SendToolDeps,
@@ -294,28 +319,51 @@ async function describeResult(
     ...(values.agent === undefined && values.model === undefined
       ? {}
       : { switched: values }),
+    ...(result.replaced === undefined ? {} : { replaced: result.replaced }),
     state: after,
     ...(live?.lastProgressAt === undefined
       ? {}
       : { lastActivityAt: live.lastProgressAt }),
   };
+  const what = plan === undefined ? undefined : changedWhat(plan);
   const described: Described = {
     target,
     before,
     after,
-    what: plan === undefined ? undefined : changedWhat(plan),
+    what,
+    effect: result.replaced === undefined ? what : undefined,
     facts: plan === undefined ? [] : switchFacts(plan, target.info),
-    agentNote: plan === undefined ? undefined : agentNote(plan, target),
+    // How to keep this call's agent is moot once someone may have replaced the switch.
+    agentNote:
+      plan === undefined || result.replaced !== undefined
+        ? undefined
+        : agentNote(plan, target),
   };
+  const unsent = { activeTools: [], waitingOnPermission: false };
+  const replacedNote =
+    result.replaced === undefined
+      ? undefined
+      : `It now runs ${result.replaced}, so the switch this call made may have been replaced.`;
+  const note = (...parts: ReadonlyArray<string | undefined>) =>
+    [...described.facts, replacedNote, ...parts, described.agentNote]
+      .filter((part) => part !== undefined && part !== "")
+      .join(" ");
+
+  if (posted !== undefined && result.woke) {
+    return {
+      ...base,
+      status: "woke",
+      ...unsent,
+      note: note(
+        `It was idle, so your message started a new run of it${described.what === undefined ? "" : ` with the new ${described.what}`}.`,
+        WOKE_NOTE,
+      ),
+    };
+  }
   const [messages, pending] = await Promise.all([
     readContext(deps, target.id),
     after === "idle" ? [] : pendingActions(deps.reader, deps.logger, target.id),
   ]);
-  const unsent = { activeTools: [], waitingOnPermission: false };
-  const note = (...parts: ReadonlyArray<string | undefined>) =>
-    [...described.facts, ...parts, described.agentNote]
-      .filter((part) => part !== undefined && part !== "")
-      .join(" ");
 
   if (posted === undefined) {
     if (described.what === undefined) {
@@ -350,9 +398,9 @@ async function describeResult(
   }
 
   const sinceSwitch =
-    described.what === undefined
+    described.effect === undefined
       ? undefined
-      : `Every model request it starts after the switch uses the new ${described.what}.`;
+      : `Every model request it starts after the switch uses the new ${described.effect}.`;
   if (messages?.some((message) => message.id === posted.messageID) === true) {
     return {
       ...base,
@@ -370,9 +418,9 @@ async function describeResult(
   if (after === "idle") {
     const continueNow = continueNote(target, CONTINUE_NOW_NOTE);
     const nextRun =
-      described.what === undefined
+      described.effect === undefined
         ? undefined
-        : `When it is next continued, it runs with the new ${described.what}.`;
+        : `When it is next continued, it runs with the new ${described.effect}.`;
     if (messages === undefined || compactedSince(messages, posted.postedAt)) {
       const why =
         messages === undefined
@@ -493,11 +541,11 @@ function sentNote(
   pending: readonly string[],
   progress: Progress,
 ): string {
-  const { before, after, what } = described;
+  const { before, after, effect } = described;
   const switched =
-    what === undefined
+    effect === undefined
       ? ""
-      : ` It uses the new ${what} from its next model request.`;
+      : ` It uses the new ${effect} from its next model request.`;
   const prefix = unknownBefore(before, "sending");
   const unknownBeforeNote = prefix === "" ? "" : `${prefix} `;
   if (pending.length > 0) {
@@ -643,6 +691,7 @@ const OUTCOME_TEXT: Readonly<Record<Status, string>> = {
   delivered: "delivered to",
   queued: "queued for",
   unconfirmed: "sent to",
+  woke: "sent to",
 };
 
 const SWITCHED_OUTCOME_TEXT: Readonly<Record<Status, string>> = {
@@ -650,6 +699,7 @@ const SWITCHED_OUTCOME_TEXT: Readonly<Record<Status, string>> = {
   delivered: "Message delivered.",
   queued: "Message queued.",
   unconfirmed: "Message sent.",
+  woke: "Message sent.",
 };
 
 /** Plain-text rendering of the result, which is what the model reads from a direct call. */
