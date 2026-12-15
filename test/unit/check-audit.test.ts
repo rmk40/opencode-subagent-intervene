@@ -18,6 +18,7 @@ import {
   EXIT_CLEAN,
   EXIT_FINDINGS,
   EXIT_TOOL_ERROR,
+  flatten,
   parseAllowGhsas,
   parseExceptions,
   type AuditRun,
@@ -702,6 +703,110 @@ describe("checkAudit", () => {
       );
     });
 
+    test("puts each line of bun's error output on one log line", () => {
+      const result = check({
+        run: {
+          status: 1,
+          stdout: "",
+          stderr:
+            "error: \u001b[31mfailed\u001b[0m\u2028::error::injected\nerror: last\n",
+        },
+      });
+      expect(annotations(result.lines, "error")).toEqual([
+        "::error title=Audit could not run::bun audit printed no JSON report (exit status 1: error:  [31mfailed [0m ::error::injected / error: last)",
+      ]);
+      expect(result.lines.filter(hasLineBreaking)).toEqual([]);
+    });
+
+    test("leaves blank lines of bun's error output out of the five it names", () => {
+      const result = check({
+        run: {
+          status: 3,
+          stdout: "",
+          stderr: "one\ntwo\n\nthree\n \u001b \nfour\r\n\r\nfive\n\nsix\n\n",
+        },
+      });
+      expect(annotations(result.lines, "error")).toEqual([
+        "::error title=Audit could not run::bun audit exited unexpectedly (exit status 3: two / three / four / five / six)",
+      ]);
+    });
+
+    // String() throws on this value: its toString is not a function, and the
+    // valueOf it inherits returns the object itself rather than a primitive.
+    // Every value bun audit's report holds is type-checked before it is
+    // shown, so such a value can reach a message only through the run's own
+    // fields.
+    const unconvertible: unknown = { toString: false };
+    const unconvertibleRuns: ReadonlyArray<
+      readonly [string, AuditRun, string]
+    > = [
+      [
+        "exit status",
+        { status: unconvertible, stdout: "", stderr: "" } as AuditRun,
+        'bun audit exited unexpectedly (exit status {"toString":false})',
+      ],
+      [
+        "signal",
+        { status: null, signal: unconvertible } as AuditRun,
+        'bun audit was stopped by signal {"toString":false}',
+      ],
+      [
+        "error message",
+        { status: null, error: { message: unconvertible } } as AuditRun,
+        'bun audit did not run: {"toString":false}',
+      ],
+      [
+        "error output",
+        { status: 3, stdout: "", stderr: unconvertible } as AuditRun,
+        'bun audit exited unexpectedly (exit status 3: {"toString":false})',
+      ],
+    ];
+
+    for (const [name, run, message] of unconvertibleRuns) {
+      test(`exits 2 and shows as JSON a run's ${name} that String() cannot convert`, () => {
+        const result = check({ run });
+        expect(result.exitCode).toBe(EXIT_TOOL_ERROR);
+        expect(annotations(result.lines, "error")).toEqual([
+          `::error title=Audit could not run::${message}`,
+        ]);
+      });
+    }
+
+    // JSON.stringify writes ESC as the text \u001b, but leaves U+2028 and C1
+    // controls such as U+009B, the one-character form of ESC [, as they are.
+    const breaking: unknown = {
+      toString: false,
+      note: "a\u2028b\u001b[31mc\u009b0m",
+    };
+    const shownBreaking = String.raw`{"toString":false,"note":"a b\u001b[31mc 0m"}`;
+    const breakingRuns: ReadonlyArray<readonly [string, AuditRun, string]> = [
+      [
+        "exit status",
+        { status: breaking, stdout: "", stderr: "" } as AuditRun,
+        `bun audit exited unexpectedly (exit status ${shownBreaking})`,
+      ],
+      [
+        "signal",
+        { status: null, signal: breaking } as AuditRun,
+        `bun audit was stopped by signal ${shownBreaking}`,
+      ],
+      [
+        "error message",
+        { status: null, error: { message: breaking } } as AuditRun,
+        `bun audit did not run: ${shownBreaking}`,
+      ],
+    ];
+
+    for (const [name, run, message] of breakingRuns) {
+      test(`puts the JSON of a run's ${name} on one line in its annotation`, () => {
+        const result = check({ run });
+        expect(annotations(result.lines, "error")).toEqual([
+          `::error title=Audit could not run::${message}`,
+        ]);
+        expect(result.lines.filter(hasLineBreaking)).toEqual([]);
+      });
+    }
+
     // bun audit --json prints the registry's answer, keyed by package name.
     test("puts a package name from the report on one line in the tool error", () => {
       const result = check({
@@ -799,6 +904,31 @@ describe("checkAudit", () => {
       );
     });
 
+    // The token's ID is numeric, so no GHSA ID goes out of sync with
+    // allow-ghsas and the problem is the only annotation.
+    const quotedTokens: ReadonlyArray<readonly [string, string, string]> = [
+      [
+        "an ID holding ESC",
+        `1101234\u001b[2J ${EXPIRES} reason`,
+        '"1101234 [2J" is not a GHSA ID or a numeric advisory ID; expected <advisory id> <expires YYYY-MM-DD> <reason>',
+      ],
+      [
+        "an expiry holding NUL",
+        "1101234 2027\u0000-01-01 reason",
+        '"2027 -01-01" is not a YYYY-MM-DD expiry date',
+      ],
+    ];
+
+    for (const [name, line, message] of quotedTokens) {
+      test(`puts ${name} from the exception file on one line in its annotation`, () => {
+        const result = check({ exceptions: `${EXCEPTIONS}${line}\n` });
+        expect(annotations(result.lines, "error")).toEqual([
+          `::error title=Invalid audit exception::.github/audit-exceptions.txt line 3: ${message}`,
+        ]);
+        expect(result.lines.filter(hasLineBreaking)).toEqual([]);
+      });
+    }
+
     test("shows report text in the job summary table as literal text", () => {
       const title = "a | b\n[click](https://evil.example) <img src=x> **c**";
       const result = check({
@@ -855,6 +985,74 @@ describe("parseExceptions", () => {
         line: 5,
         expires: EXPIRES,
         reason: "numeric advisory",
+      },
+    ]);
+  });
+
+  // A lone CR ends a line. A line or paragraph separator does not, so a
+  // comment runs past it to the end of the line.
+  const commentBreaks: ReadonlyArray<
+    readonly [string, string, ReadonlyArray<readonly [string, number, string]>]
+  > = [
+    [
+      "a line separator",
+      `# header\u2028still the header\n${GLOB} ${EXPIRES} glob pinned # see\u2028below\n`,
+      [[GLOB, 2, "glob pinned"]],
+    ],
+    [
+      "a paragraph separator",
+      `# header\u2029still the header\n${GLOB} ${EXPIRES} glob pinned # see\u2029below\n`,
+      [[GLOB, 2, "glob pinned"]],
+    ],
+    [
+      "a lone CR",
+      `${GLOB} ${EXPIRES} glob pinned # see tracker\r${MINIMATCH} ${EXPIRES} minimatch pinned\n`,
+      [
+        [GLOB, 1, "glob pinned"],
+        [MINIMATCH, 2, "minimatch pinned"],
+      ],
+    ],
+  ];
+
+  for (const [name, text, expected] of commentBreaks) {
+    test(`ends a comment holding ${name} at the end of its line`, () => {
+      const { entries, problems } = parseExceptions(text);
+      expect(problems).toEqual([]);
+      expect<unknown>(
+        [...entries.values()].map(({ id, line, reason }) => [id, line, reason]),
+      ).toEqual(expected);
+    });
+  }
+
+  test("reads a file with CR line endings, numbering its lines as an editor does", () => {
+    const { entries, problems } = parseExceptions(
+      `# header\r\r${GLOB} ${EXPIRES} glob pinned # see tracker\rCVE-2026-1234 ${EXPIRES} reason\r`,
+    );
+    expect([...entries.values()]).toEqual([
+      { id: GLOB, line: 3, expires: EXPIRES, reason: "glob pinned" },
+    ]);
+    expect(problems).toEqual([
+      {
+        line: 4,
+        message:
+          '"CVE-2026-1234" is not a GHSA ID or a numeric advisory ID; expected <advisory id> <expires YYYY-MM-DD> <reason>',
+      },
+    ]);
+  });
+
+  test("counts CRLF as one line break in a file that mixes CRLF, CR and LF", () => {
+    const { entries, problems } = parseExceptions(
+      `# header\r\n${GLOB} ${EXPIRES} glob pinned\r${MINIMATCH} ${EXPIRES} minimatch pinned\nCVE-2026-1234 ${EXPIRES} reason\r\n`,
+    );
+    expect([...entries.values()]).toEqual([
+      { id: GLOB, line: 2, expires: EXPIRES, reason: "glob pinned" },
+      { id: MINIMATCH, line: 3, expires: EXPIRES, reason: "minimatch pinned" },
+    ]);
+    expect(problems).toEqual([
+      {
+        line: 4,
+        message:
+          '"CVE-2026-1234" is not a GHSA ID or a numeric advisory ID; expected <advisory id> <expires YYYY-MM-DD> <reason>',
       },
     ]);
   });
@@ -1136,6 +1334,27 @@ describe("parseAllowGhsas", () => {
     ]);
   });
 
+  // Bun's YAML parser ends a line at a lone CR as well as at LF and CRLF.
+  test("reports a second allow-ghsas key at its line in a config with CR line endings", () => {
+    const { problems } = parseAllowGhsas(
+      `allow-ghsas:\r  - ${GLOB}\rallow-ghsas:\r  - ${MINIMATCH}\r`,
+    );
+    expect(problems).toEqual([
+      { line: 3, message: "allow-ghsas is already a key on line 1" },
+    ]);
+  });
+
+  test("names the line of a key with no items in a config with CR line endings", () => {
+    const { problems } = parseAllowGhsas("warn-only: true\rallow-ghsas:\r");
+    expect(problems).toEqual([
+      {
+        line: 2,
+        message:
+          "allow-ghsas has no items, which YAML reads as null and dependency-review-action rejects; write `allow-ghsas: []` for an empty list",
+      },
+    ]);
+  });
+
   // YAML reads a quoted key as the same key as the plain one.
   const quotedKeys: ReadonlyArray<readonly [string, string, number, number]> = [
     [
@@ -1233,6 +1452,20 @@ function readYamlList(config: string): unknown {
     ? parsed["allow-ghsas"]
     : undefined;
 }
+
+describe("flatten", () => {
+  test("writes a value String() cannot convert as its JSON, on one line", () => {
+    expect(flatten({ toString: null, title: "a\u2028b" })).toBe(
+      '{"toString":null,"title":"a b"}',
+    );
+  });
+
+  test("names a value that neither String() nor JSON can write", () => {
+    const value: Record<string, unknown> = { toString: null };
+    value.self = value;
+    expect(flatten(value)).toBe("a value that cannot be shown as text");
+  });
+});
 
 describe("check-audit.mjs CLI", () => {
   function run(

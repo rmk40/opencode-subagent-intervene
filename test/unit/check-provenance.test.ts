@@ -58,6 +58,79 @@ describe("parseBaseline", () => {
     expect([...baseline.keys()]).toEqual(["1.0.1"]);
     expect([...lines]).toEqual([["1.0.1", 3]]);
   });
+
+  // A lone CR ends a line. A line or paragraph separator does not, so a
+  // comment runs past it to the end of the line.
+  const commentBreaks: ReadonlyArray<
+    readonly [string, string, ReadonlyArray<readonly [string, string, number]>]
+  > = [
+    [
+      "a line separator",
+      "# header\u2028still the header\n1.0.0 published early # see\u2028below\n",
+      [["1.0.0", "published early", 2]],
+    ],
+    [
+      "a paragraph separator",
+      "# header\u2029still the header\n1.0.0 published early # see\u2029below\n",
+      [["1.0.0", "published early", 2]],
+    ],
+    [
+      "a lone CR",
+      "1.0.0 published early # 2025\r1.0.1 also early\n",
+      [
+        ["1.0.0", "published early", 1],
+        ["1.0.1", "also early", 2],
+      ],
+    ],
+  ];
+
+  for (const [name, text, expected] of commentBreaks) {
+    test(`ends a comment holding ${name} at the end of its line`, () => {
+      const { baseline, lines, errors } = parseBaseline(text);
+      expect(errors).toEqual([]);
+      expect<unknown>(
+        [...baseline].map(([version, reason]) => [
+          version,
+          reason,
+          lines.get(version),
+        ]),
+      ).toEqual(expected);
+    });
+  }
+
+  test("reads a file with CR line endings, numbering its lines as an editor does", () => {
+    const { baseline, lines, errors } = parseBaseline(
+      "# header\r1.0.0 published early # 2025\r\r1.0.1\r1.0.2 also early\r",
+    );
+    expect(errors).toEqual([
+      'line 4: "1.0.1" needs a reason after the version',
+    ]);
+    expect([...baseline]).toEqual([
+      ["1.0.0", "published early"],
+      ["1.0.2", "also early"],
+    ]);
+    expect([...lines]).toEqual([
+      ["1.0.0", 2],
+      ["1.0.2", 5],
+    ]);
+  });
+
+  test("counts CRLF as one line break in a file that mixes CRLF, CR and LF", () => {
+    const { baseline, lines, errors } = parseBaseline(
+      "# header\r\n1.0.0 published early\r1.0.1\n1.0.2 also early\r\n",
+    );
+    expect(errors).toEqual([
+      'line 3: "1.0.1" needs a reason after the version',
+    ]);
+    expect([...baseline]).toEqual([
+      ["1.0.0", "published early"],
+      ["1.0.2", "also early"],
+    ]);
+    expect([...lines]).toEqual([
+      ["1.0.0", 2],
+      ["1.0.2", 4],
+    ]);
+  });
 });
 
 describe("hasProvenance", () => {
@@ -331,6 +404,38 @@ describe("check-provenance.mjs CLI", () => {
     expect(result.stdout).not.toContain("\n::error::injected");
   });
 
+  test("puts a version the registry lists on one line in its annotation", () => {
+    const result = run([], {
+      registryBody: {
+        versions: {
+          "1.0.0\u2028::error::injected": unattested,
+          "1.0.1\u001b[31m": unattested,
+        },
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(
+      result.stdout.split("\n").filter((line) => line.startsWith("::")),
+    ).toEqual([
+      "::error title=Missing provenance::pkg-under-test@1.0.0 ::error::injected has no provenance attestation",
+      "::error title=Missing provenance::pkg-under-test@1.0.1 [31m has no provenance attestation",
+    ]);
+  });
+
+  test("puts a baseline version on one line in its warning", () => {
+    const result = run([], {
+      files: {
+        ".github/provenance-baseline.txt": "0.9.0\u001b[31m never published\n",
+      },
+    });
+    expect(result.status).toBe(0);
+    expect(
+      result.stdout.split("\n").filter((line) => line.startsWith("::")),
+    ).toEqual([
+      "::warning title=Stale provenance baseline::.github/provenance-baseline.txt line 1: pkg-under-test@0.9.0 [31m is not published; remove the line.",
+    ]);
+  });
+
   test("does not read package.json when the name is given", () => {
     const result = run(["pkg-under-test"], {
       packageJsonText: null,
@@ -458,13 +563,13 @@ describe("check-provenance.mjs CLI", () => {
       });
     }
 
-    test("escapes a line break in the error message", () => {
+    test("puts the error message on one line", () => {
       const result = run([], {
-        networkError: "connect failed\n::error::injected",
+        networkError: "connect failed\n::error::injected\u2028\u001b[31mred",
       });
       expect(result.status).toBe(2);
       expect(couldNotRun(result.stdout)).toEqual([
-        `GET ${REQUEST_URL} failed: connect failed%0A::error::injected`,
+        `GET ${REQUEST_URL} failed: connect failed ::error::injected [31mred`,
       ]);
       expect(result.stdout).not.toContain("\n::error::injected");
     });
