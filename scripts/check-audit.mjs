@@ -24,8 +24,9 @@
 // both files and their sync without running `bun audit`, so it needs no
 // network.
 //
-// Text from the registry, such as advisory titles, is put on one line
-// before it is logged, and escaped in workflow commands.
+// Text from the registry, such as advisory titles, and each line of bun's
+// error output are put on one line before they are logged, and escaped in
+// workflow commands.
 //
 // Exit codes: 0 when every advisory is listed and the two lists match, 1 on
 // an unlisted advisory, an invalid or expired exception, an invalid config
@@ -110,9 +111,12 @@ export function parseExceptions(text, today = utcToday()) {
   const entries = new Map();
   const named = new Map();
   const problems = [];
-  text.split(/\r?\n/u).forEach((raw, index) => {
+  // Lines end at CRLF, LF or a lone CR, as an editor numbers them. A line
+  // or paragraph separator stays inside a line, so the s flag lets a
+  // comment run past one, which `.` does not match otherwise.
+  text.split(/\r\n|\r|\n/u).forEach((raw, index) => {
     const line = index + 1;
-    const content = raw.replace(/#.*$/u, "").trim();
+    const content = raw.replace(/#.*$/su, "").trim();
     if (content === "") return;
     const [id, expires, ...reason] = content.split(/\s+/u);
     const problem = (message) => problems.push({ line, message });
@@ -166,8 +170,10 @@ export function parseExceptions(text, today = utcToday()) {
  */
 export function parseAllowGhsas(text) {
   const problems = [];
+  // Lines as Bun's YAML parser counts them: it ends a line at CRLF, LF or a
+  // lone CR.
   const keyLines = text
-    .split(/\r?\n/u)
+    .split(/\r\n|\r|\n/u)
     .flatMap((raw, index) =>
       /^(?:allow-ghsas|"allow-ghsas"|'allow-ghsas')\s*:/u.test(raw)
         ? [index + 1]
@@ -184,7 +190,7 @@ export function parseAllowGhsas(text) {
     document = Bun.YAML.parse(text);
   } catch (error) {
     problems.push({
-      message: `is not valid YAML: ${error instanceof Error ? error.message : String(error)}`,
+      message: `is not valid YAML: ${error instanceof Error ? error.message : toText(error)}`,
     });
     return { ids: [], problems };
   }
@@ -265,14 +271,14 @@ export function compareAllowGhsas(entries, allowed) {
 }
 
 function describeOutput(result) {
-  const stderr = (result.stderr ?? "")
-    .trim()
-    .split(/\r?\n/u)
+  const stderr = toText(result.stderr ?? "")
+    .split(/\r\n|\r|\n/u)
+    .map((line) => flatten(line).trim())
+    .filter((line) => line !== "")
     .slice(-5)
     .join(" / ");
-  return stderr === ""
-    ? `exit status ${result.status}`
-    : `exit status ${result.status}: ${stderr}`;
+  const status = `exit status ${toText(result.status)}`;
+  return stderr === "" ? status : `${status}: ${stderr}`;
 }
 
 /**
@@ -287,10 +293,12 @@ function describeOutput(result) {
  */
 export function parseAuditReport(result) {
   if (result.error)
-    throw new AuditToolError(`bun audit did not run: ${result.error.message}`);
+    throw new AuditToolError(
+      `bun audit did not run: ${toText(result.error.message)}`,
+    );
   if (result.status === null)
     throw new AuditToolError(
-      `bun audit was stopped by signal ${result.signal}`,
+      `bun audit was stopped by signal ${toText(result.signal)}`,
     );
   // bun audit exits 1 when it finds advisories and 0 when it finds none.
   if (result.status !== 0 && result.status !== 1) {
@@ -397,21 +405,53 @@ export function evaluate(advisories, entries) {
   return { findings, excepted, stale, misnamed };
 }
 
-/** Escapes text for the data part of a GitHub Actions workflow command. */
+// oxlint-disable-next-line no-control-regex -- the pattern exists to find control characters
+const LINE_BREAKING = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/gu;
+
+/**
+ * Escapes text for the data part of a GitHub Actions workflow command. `%`,
+ * CR and LF are percent-encoded, which the runner decodes back into the
+ * message, and every other control character and line or paragraph
+ * separator becomes a space, so the escaped text is one line.
+ */
 function escapeData(text) {
-  return String(text)
+  return toText(text)
     .replaceAll("%", "%25")
     .replaceAll("\r", "%0D")
-    .replaceAll("\n", "%0A");
+    .replaceAll("\n", "%0A")
+    .replace(LINE_BREAKING, " ");
 }
 
-/** A GitHub Actions workflow command, such as an `::error` annotation, with its title and message escaped. */
+/**
+ * A GitHub Actions workflow command, such as an `::error` annotation, on one
+ * line whatever its title and message hold. Both are escaped as escapeData
+ * describes, and the title's `:` and `,` are percent-encoded as well, so it
+ * cannot end the title or its property.
+ */
 export function command(level, title, message) {
   return `::${level} title=${escapeData(title).replaceAll(":", "%3A").replaceAll(",", "%2C")}::${escapeData(message)}`;
 }
 
-// oxlint-disable-next-line no-control-regex -- the pattern exists to find control characters
-const LINE_BREAKING = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/gu;
+/**
+ * `value` as String() writes it. String() throws on an object for which
+ * neither toString nor valueOf returns a primitive. JSON can spell one,
+ * `{"toString":false}`, whose toString is not a function and whose
+ * inherited valueOf returns the object itself, so such a value is written as
+ * its JSON instead, or named when JSON cannot write it either.
+ */
+function toText(value) {
+  try {
+    return String(value);
+  } catch {
+    try {
+      const json = JSON.stringify(value);
+      if (typeof json === "string") return json;
+    } catch {
+      // Named below.
+    }
+    return "a value that cannot be shown as text";
+  }
+}
 
 /**
  * Puts untrusted text, such as an advisory title from the registry, on one
@@ -420,7 +460,7 @@ const LINE_BREAKING = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/gu;
  * and with it a workflow command.
  */
 export function flatten(text) {
-  return String(text).replace(LINE_BREAKING, " ");
+  return toText(text).replace(LINE_BREAKING, " ");
 }
 
 /**
@@ -454,7 +494,7 @@ function describeAdvisory(advisory) {
  * image or HTML.
  */
 function cell(text) {
-  return String(text)
+  return toText(text)
     .replace(/[\r\n]+/gu, " ")
     .replace(/[!-/:-@[-`{-~]/gu, "\\$&");
 }

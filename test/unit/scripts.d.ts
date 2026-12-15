@@ -47,7 +47,7 @@ declare module "*/scripts/check-audit.mjs" {
   export const MAX_EXCEPTION_DAYS: number;
 
   export function utcToday(): string;
-  export function flatten(text: string): string;
+  export function flatten(text: unknown): string;
 
   export class AuditToolError extends Error {}
 
