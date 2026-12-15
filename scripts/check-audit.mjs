@@ -279,7 +279,9 @@ function describeOutput(result) {
  * Reads a `bun audit --json` run, which maps each vulnerable package name
  * to its advisories, into a map of advisory ID to advisory. An advisory is
  * keyed by the GHSA ID in its URL, or by its numeric ID when the URL has
- * none. Throws AuditToolError for anything other than a report bun
+ * none. Its `numerics` set holds every numeric ID the report gives it: the
+ * registry gives a GHSA advisory one per affected package, so one advisory
+ * can carry several. Throws AuditToolError for anything other than a report bun
  * completed: a failed spawn, an unexpected exit status, output that is not
  * a report, or a report that contradicts its exit status.
  */
@@ -338,7 +340,7 @@ export function parseAuditReport(result) {
         );
       const advisory = advisories.get(id) ?? {
         id,
-        numeric,
+        numerics: new Set(),
         severity: entry.severity,
         title: typeof entry.title === "string" ? entry.title : "",
         url,
@@ -347,6 +349,7 @@ export function parseAuditReport(result) {
       if (SEVERITY_RANK[entry.severity] > SEVERITY_RANK[advisory.severity])
         advisory.severity = entry.severity;
       advisory.packages.add(name);
+      if (numeric !== undefined) advisory.numerics.add(numeric);
       advisories.set(id, advisory);
     }
   }
@@ -372,8 +375,8 @@ export function evaluate(advisories, entries) {
   const used = new Set();
   const byNumeric = new Map();
   for (const advisory of advisories.values()) {
-    if (advisory.numeric && advisory.id !== advisory.numeric) {
-      byNumeric.set(advisory.numeric, advisory);
+    for (const numeric of advisory.numerics) {
+      if (numeric !== advisory.id) byNumeric.set(numeric, advisory);
     }
     const entry = entries.get(advisory.id);
     if (entry) {
