@@ -352,6 +352,34 @@ describe("checkAudit", () => {
       );
     });
 
+    // The registry gives a GHSA advisory against several packages a numeric
+    // ID per package: GHSA-67hx-6x53-jw92 is 1117420 for @babel/traverse and
+    // 1117412 for babel-traverse. A numeric exception naming either names an
+    // advisory with a GHSA ID.
+    const babelNumerics: ReadonlyArray<readonly [string, number]> = [
+      ["the first package's", 1117420],
+      ["a later package's", 1117412],
+    ];
+
+    for (const [which, numeric] of babelNumerics) {
+      test(`fails a numeric exception that names ${which} ID of an excepted GHSA advisory`, () => {
+        const babel = "GHSA-67hx-6x53-jw92";
+        const result = check({
+          exceptions: `${babel} ${EXPIRES} only trusted code is compiled\n${numeric} ${EXPIRES} babel by npm ID\n`,
+          config: `allow-ghsas:\n  - ${babel}\n`,
+          run: audited({
+            "@babel/traverse": [advisory(babel, "critical", { id: 1117420 })],
+            "babel-traverse": [advisory(babel, "critical", { id: 1117412 })],
+          }),
+        });
+        expect(result.exitCode).toBe(EXIT_FINDINGS);
+        expect(annotations(result.lines, "error")).toEqual([
+          `::error title=Invalid audit exception::.github/audit-exceptions.txt line 2: advisory ${numeric} has the GHSA ID ${babel}; list it by that ID.`,
+        ]);
+        expect(annotations(result.lines, "warning")).toEqual([]);
+      });
+    }
+
     test("reports an advisory found in several packages once, at its highest severity", () => {
       const result = check({
         run: audited({

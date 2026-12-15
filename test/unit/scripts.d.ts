@@ -24,7 +24,7 @@ declare module "*/scripts/check-audit.mjs" {
 
   export interface Advisory {
     id: string;
-    numeric: string | undefined;
+    numerics: Set<string>;
     severity: Severity;
     title: string;
     url: string;
