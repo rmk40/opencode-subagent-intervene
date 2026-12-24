@@ -162,13 +162,18 @@ export interface LogRecord {
   readonly [key: string]: unknown;
 }
 
-/** Reads every probe instance log, ordered by wall-clock time and then per-instance sequence. */
+/**
+ * Reads every probe instance log, ordered by wall-clock time and then per-instance sequence.
+ * OpenCode's process appends to these files while a scenario reads them, so a last line without
+ * its newline is still being written and is left for the next read.
+ */
 export function readLog(dir: string): LogRecord[] {
   return readdirSync(dir)
     .filter((name) => name.startsWith("log-") && name.endsWith(".jsonl"))
     .flatMap((name) =>
       readFileSync(join(dir, name), "utf8")
         .split("\n")
+        .slice(0, -1)
         .filter((line) => line.length > 0)
         .map((line) => JSON.parse(line) as LogRecord),
     )
