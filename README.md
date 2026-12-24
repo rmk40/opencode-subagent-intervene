@@ -11,12 +11,11 @@ check their progress and manage its own context usage and compaction.
 
 OpenCode 2 lets an agent hand work to subagents, including background ones that keep going while
 the parent does something else. A person can stop one by pressing `ctrl+d` in the TUI's Subagents
-tab or with the stop button in the web app. On a default install the agent can't, so an agent
-working on its own has to wait out a subagent that went the wrong way, or stop everything.
-OpenCode 2.4 added a Code Mode tool that interrupts a session, offered by default since 2.4.6, but
-it doesn't keep the session stopped (see
+tab or with the stop button in the web app. An agent can interrupt one with
+`opencode.session.interrupt`, a Code Mode tool that OpenCode 2.4 added and has offered by default
+since 2.4.6, but that tool doesn't keep the subagent stopped (see
 [How does this compare with `opencode.session.interrupt`?](#how-does-this-compare-with-opencodesessioninterrupt)).
-This plugin adds that control, plus the visibility an agent needs to use it well.
+This plugin adds a stop that holds, plus the visibility an agent needs to use it well.
 
 ## Why you'd want it
 
@@ -53,10 +52,12 @@ A few things make that work in practice:
   now and for how long, when its run and its current model response started, when it last made
   progress, its latest text and error and the summary it wrote at its last compaction.
 
-People have asked for this upstream in
-[#36423](https://github.com/anomalyco/opencode/issues/36423),
-[#38966](https://github.com/anomalyco/opencode/issues/38966), and
-[#59566](https://github.com/anomalyco/opencode/issues/59566).
+People have asked for this upstream. OpenCode closed
+[#36423](https://github.com/anomalyco/opencode/issues/36423) as done once
+`opencode.session.interrupt` was offered by default, closed
+[#38966](https://github.com/anomalyco/opencode/issues/38966) as not planned and still has
+[#59566](https://github.com/anomalyco/opencode/issues/59566) open, which asks for agent tools to
+inspect and recover subagents.
 
 ## Quick start
 
@@ -108,8 +109,9 @@ named `subagents_list` and `subagents_inspect`.
 
 The four subagent tools check, from fresh session data, that the target is a subagent the caller launched or
 one launched below it. Anything else fails with `Session … is not one of your subagents.` The
-subagent tools are hidden from agents that aren't allowed to launch subagents, such as OpenCode's built-in
-`general` and `explore` agents.
+subagent tools are hidden from agents whose `subagent` permission is denied, such as OpenCode's
+built-in `explore` agent. OpenCode's built-in `general` agent was one of them until OpenCode 2.6
+let it launch subagents.
 
 Whitespace around a session ID is ignored. When an ID matches none of the caller's subagents, the
 error lists up to three of the subagents the caller launched whose IDs come close, with their
@@ -850,7 +852,9 @@ For an agent with a deny-all whitelist, allow just the context tools in its perm
 Install this plugin, then ask your agent to stop it. The agent calls `subagent_stop` with the
 subagent's session ID and a reason, or with `all: true` to stop every running one. A person can also
 press `ctrl+d` in the TUI's Subagents tab or use the stop button in the web app; the plugin gives
-the agent the same control, and keeps the subagent from being woken up again afterwards.
+the agent the same control, and keeps the subagent from being woken up again afterwards. Without
+the plugin, an agent on OpenCode 2.4.6 or later can interrupt a subagent with
+`opencode.session.interrupt`, described in the next answer.
 
 ### How does this compare with `opencode.session.interrupt`?
 
@@ -862,10 +866,17 @@ once. It doesn't keep the session stopped when
 background work wakes it, tell the session why it was stopped or report a result for each session.
 It accepts any session except the caller and the sessions above it.
 
+OpenCode 2.4.5 added a top-level `cancel` tool, offered only with the `full_codemode` flag
+on. It takes the ID of a background job or subagent that the caller started itself. For a
+subagent, it marks the subagent and everything below it as stopping, cancels their background work
+and interrupts them until nothing new starts. The caller gets no report from them afterwards. It
+passes no reason on and returns one line per ID.
+
 Use `subagent_stop` when the subagent should stay stopped until someone continues it, or when you
-want the reason passed on and a result for each session. Use `opencode.session.interrupt` when its
-background shells must be cancelled too, which a plugin can't do. Calling `subagent_stop` on a
-subagent the native tool already interrupted keeps it stopped from then on.
+want the reason passed on and a result for each session. Use `opencode.session.interrupt`, or
+`cancel` where the flag is on, when background shells must be cancelled too, which a plugin can't
+do. Calling `subagent_stop` on a subagent a native tool already interrupted keeps it stopped from
+then on.
 
 ### How do I send a running subagent new instructions?
 
@@ -937,6 +948,10 @@ were called tasks and plugins use a different API.
 - **A stop can lose an answer that was just written.** If a subagent finishes in the same few
   milliseconds as the stop, OpenCode can record the run as cancelled even though the final reply
   was saved, and the parent never receives it.
+- **A message sent while the stop lands can wait in the queue.** From OpenCode 2.6.5, a message a
+  person sends to a subagent while the stop is interrupting its run stays in the subagent's queue
+  without starting a run. The stop reports the subagent as `continued` and leaves it alone, but the
+  message is read only when something else wakes the subagent, such as another message.
 - **A queued message switched to steer skips the stop reason.** If a person queues a message for a
   stopped subagent and then switches it to steer, the subagent continues normally but never sees why
   it was stopped.
@@ -1026,7 +1041,7 @@ were called tasks and plugins use a different API.
 
 **The subagent tools don't show up.** The agent isn't allowed to launch subagents, so those tools are hidden
 too. Check its `subagent` permission. A blanket allow rule in your config re-enables it for agents
-like `general` that deny it by default.
+that deny it by default, such as `general` before OpenCode 2.6.
 
 If a context tool is missing, check its own permission key and the `contextTools` option. For
 `context_compact`, check the `selfCompaction` option too.
