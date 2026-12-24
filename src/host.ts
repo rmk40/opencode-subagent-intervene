@@ -221,10 +221,13 @@ function sessionReader(ctx: Plugin.Context): SessionReader {
 
 /**
  * The Promise adapter rejects with the host's typed failure itself. A missing session fails with
- * `Session.NotFoundError`; an ID that is not shaped like a session ID fails input decoding with a
- * `SchemaError` before any lookup. Neither can name one of the caller's sessions.
+ * the public `SessionNotFoundError` from OpenCode 2.6.0, and with the internal
+ * `Session.NotFoundError` before that. An ID that is not shaped like a session ID fails input
+ * decoding with a `SchemaError` before any lookup. None of them can name one of the caller's
+ * sessions.
  */
 const MISSING_SESSION_TAGS: ReadonlySet<string> = new Set([
+  "SessionNotFoundError",
   "Session.NotFoundError",
   "SchemaError",
 ]);
