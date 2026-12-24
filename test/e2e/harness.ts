@@ -94,19 +94,41 @@ export async function hostVersion(
 }
 
 /**
+ * Whether `version` is `release` or later. False for a version that does not start with
+ * `major.minor.patch`, and for a prerelease of `release`, which semver orders before it.
+ */
+function atLeast(
+  version: string | undefined,
+  release: readonly [number, number, number],
+): boolean {
+  const match = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version ?? "");
+  if (match === null) return false;
+  // Negative before `release`, zero at it, positive after it.
+  const order =
+    Number(match[1]) - release[0] ||
+    Number(match[2]) - release[1] ||
+    Number(match[3]) - release[2];
+  return order > 0 || (order === 0 && match[4] === undefined);
+}
+
+/**
  * Whether OpenCode `version` reports a run that a plugin's message starts in an idle subagent to the
  * subagent's parent, as it does from 2.3.0, so subagent_send wakes an idle subagent the caller
- * launched. False for a version that does not start with `major.minor.patch`, and for a prerelease
- * of 2.3.0, which semver orders before it.
+ * launched.
  */
 // Re-implements the gate in src/host.ts on purpose, so scenarios check the plugin against their own oracle.
 export function reportsWokenRuns(version: string | undefined): boolean {
-  const match = /^(\d+)\.(\d+)\.(\d+)(-)?/.exec(version ?? "");
-  if (match === null) return false;
-  // Negative before 2.3.0, zero at it, positive after it.
-  const order =
-    Number(match[1]) - 2 || Number(match[2]) - 3 || Number(match[3]);
-  return order > 0 || (order === 0 && match[4] === undefined);
+  return atLeast(version, [2, 3, 0]);
+}
+
+/**
+ * Whether OpenCode `version` leaves a prompt that is admitted while an interrupt winds the session
+ * down in its queue without starting a run, as it does from 2.6.5.
+ */
+export function strandsPromptsDuringInterrupt(
+  version: string | undefined,
+): boolean {
+  return atLeast(version, [2, 6, 5]);
 }
 
 export class ControlError extends Error {}

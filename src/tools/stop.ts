@@ -141,7 +141,7 @@ const RESULT_TEXT: Readonly<Record<NodeResult, string>> = {
   already_idle: "already idle",
   stopping: "still stopping when the wait ended",
   no_recorded_end: "not running; its last run recorded no end",
-  continued: "given new work while the stop ran, so it was left running",
+  continued: "given new work while the stop ran, so it was left alone",
   deleted: "deleted",
 };
 
