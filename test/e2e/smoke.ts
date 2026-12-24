@@ -304,10 +304,17 @@ export default OpenCodeDriver.use(
         buildSeesList: firstParent?.catalog.includes("subagents.list") === true,
         buildSeesInspect:
           firstParent?.catalog.includes("subagents.inspect") === true,
-        generalSeesNone:
+        // The tools follow the `subagent` permission, which general has from OpenCode 2.6 on.
+        generalFollowsSubagent:
           firstChild !== undefined &&
-          !firstChild.tools.includes("subagent_stop") &&
-          !firstChild.catalog.some((name) => name.startsWith("subagents.")),
+          (firstChild.tools.includes("subagent")
+            ? firstChild.tools.includes("subagent_stop") &&
+              firstChild.catalog.includes("subagents.list") &&
+              firstChild.catalog.includes("subagents.inspect")
+            : !firstChild.tools.includes("subagent_stop") &&
+              !firstChild.catalog.some((name) =>
+                name.startsWith("subagents."),
+              )),
         malformedIDRejected:
           toolResult("p_bad_shape")?.includes(notFound("not-a-session")) ===
           true,
