@@ -139,8 +139,15 @@ export default OpenCodeDriver.use(
           return Stream.make(Llm.text("parent-other"));
         }
         if (req.role === "child") {
-          if (last.role === "tool" && last.toolCallID === "c_hold_late")
-            return Stream.make(Llm.text("LATE-RUN-DONE"));
+          // From OpenCode 2.6 the reload's Code Mode catalog update can follow the shell's result
+          // as the last message. A later request has LATE-RUN-DONE in its history.
+          const lateResultLast =
+            (last.role === "tool" && last.toolCallID === "c_hold_late") ||
+            (last.role === "user" &&
+              last.text.startsWith("<system-update>") &&
+              req.raw.includes('"tool_call_id":"c_hold_late"') &&
+              !req.raw.includes("LATE-RUN-DONE"));
+          if (lateResultLast) return Stream.make(Llm.text("LATE-RUN-DONE"));
           if (last.text.includes("LATE-WAKE"))
             return toolCallResponse("c_hold_late", "shell", {
               command: "hold",

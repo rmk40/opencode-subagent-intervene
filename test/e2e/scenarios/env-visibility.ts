@@ -1,5 +1,7 @@
-// Which agents see the three tools. They follow the `subagent` permission, so with the built-in agent
-// rules (config `permissions: []`) build sees them and the general and explore subagents do not.
+// Which agents see the four tools: subagent_stop, subagent_send, subagents.list and
+// subagents.inspect. They follow the `subagent` permission, so with the built-in agent rules
+// (config `permissions: []`) build sees them and the explore subagent does not. The general
+// subagent sees them exactly when OpenCode offers it `subagent`, which it does from OpenCode 2.6.
 // A config-level blanket allow is applied after each agent's own rules, so with Drive's default
 // `{ action: "*", resource: "*", effect: "allow" }` the general subagent sees them too.
 import { existsSync, mkdirSync } from "node:fs";
@@ -44,13 +46,16 @@ const seen = (record: LlmRecord | undefined): Seen | undefined =>
         catalog: record.catalog,
       };
 
-/** Every name of the three tools, as a direct tool or in the Code Mode catalog. */
+/** Every name of the four tools, as a direct tool or in the Code Mode catalog. */
 const controlTools = (view: Seen | undefined) =>
   view === undefined
     ? []
     : [
         ...view.directTools.filter(
-          (name) => name === "subagent_stop" || name.startsWith("subagents_"),
+          (name) =>
+            name === "subagent_stop" ||
+            name === "subagent_send" ||
+            name.startsWith("subagents_"),
         ),
         ...view.catalog.filter((name) => name.startsWith("subagents.")),
       ];
@@ -58,11 +63,17 @@ const controlTools = (view: Seen | undefined) =>
 const seesAll = (view: Seen | undefined) =>
   view !== undefined &&
   view.directTools.includes("subagent_stop") &&
+  view.directTools.includes("subagent_send") &&
   view.catalog.includes("subagents.list") &&
   view.catalog.includes("subagents.inspect");
 
 const seesNone = (view: Seen | undefined) =>
   view !== undefined && controlTools(view).length === 0;
+
+/** Sees the four tools exactly when OpenCode offers it `subagent` itself. */
+const followsSubagent = (view: Seen | undefined) =>
+  view !== undefined &&
+  (view.directTools.includes("subagent") ? seesAll(view) : seesNone(view));
 
 const launch = (id: string, agent: string, role: string, index: number) =>
   Llm.toolCall({
@@ -171,8 +182,8 @@ export default Effect.gen(function* () {
   const checks = {
     builtinBuildSeesAll:
       builtin.build?.agent === "build" && seesAll(builtin.build),
-    builtinGeneralSeesNone:
-      builtin.general?.agent === "general" && seesNone(builtin.general),
+    builtinGeneralFollowsSubagent:
+      builtin.general?.agent === "general" && followsSubagent(builtin.general),
     builtinExploreSeesNone:
       builtin.explore?.agent === "explore" && seesNone(builtin.explore),
     blanketBuildSeesAll: seesAll(blanket.build),

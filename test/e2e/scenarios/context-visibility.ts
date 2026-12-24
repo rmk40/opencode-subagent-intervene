@@ -171,9 +171,13 @@ const run = (
           checks[`${role}:compactVisibility`] =
             first?.tools.includes("context_compact") ===
             (visible && selfCompaction);
+          // The context tools grant no subagent permission. OpenCode offers general `subagent` from
+          // 2.6 on and explore never, and `subagent_stop` follows it.
           checks[`${role}:noSubagentPermissionGranted`] =
-            first?.tools.includes("subagent") === false &&
-            first?.tools.includes("subagent_stop") === false;
+            first !== undefined &&
+            (role === "general" || !first.tools.includes("subagent")) &&
+            first.tools.includes("subagent_stop") ===
+              first.tools.includes("subagent");
           checks[`${role}:expectedStepsOnly`] =
             requests.length === (visible ? 2 : 1);
           checks[`${role}:finalResultNotReplaced`] =
