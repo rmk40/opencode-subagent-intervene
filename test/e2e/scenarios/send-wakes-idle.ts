@@ -35,6 +35,7 @@ import {
   recordRequest,
   reportsWokenRuns,
   runDir,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -80,7 +81,7 @@ function toolDescription(body: unknown, name: string): string | undefined {
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
@@ -99,14 +100,14 @@ export default OpenCodeDriver.use(
       },
     },
   },
-  ({ llm, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
       let child = "";
       let sendDescription: string | undefined;
       const parentRequests: SeenRequest[] = [];
       const childRequests: SeenRequest[] = [];
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const body = isRecord(request.body) ? request.body : {};

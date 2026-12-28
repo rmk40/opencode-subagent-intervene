@@ -11,6 +11,7 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -28,6 +29,7 @@ const dir = runDir("context-status");
 type RevertInput = Parameters<OpenCode["session"]["revert"]["stage"]>[0];
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       permissions: [],
       plugins: contextPlugins(dir),
@@ -44,12 +46,12 @@ export default OpenCodeDriver.use(
       },
     },
   },
-  ({ llm, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
       let serial = 0;
       const statusDescriptions = new Set<string>();
       const compactDescriptions = new Set<string>();
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         const requestTools = object(request.body).tools;
         if (Array.isArray(requestTools))

@@ -29,6 +29,7 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -47,6 +48,7 @@ if (!existsSync(join(REPO_ROOT, "dist", "index.js")))
 
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       permissions: [
         { action: "*", resource: "*", effect: "allow" },
@@ -61,9 +63,9 @@ export default OpenCodeDriver.use(
       ],
     },
   },
-  ({ llm, directory, opencode, artifacts }) =>
+  ({ hosts, directory, opencode, artifacts }) =>
     Effect.gen(function* () {
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

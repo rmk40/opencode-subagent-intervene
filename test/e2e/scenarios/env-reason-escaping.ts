@@ -23,6 +23,8 @@ import {
   recordRequest,
   reportBody,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitEvent,
@@ -57,18 +59,18 @@ const leaksRaw = (text: string) =>
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let child = "";
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

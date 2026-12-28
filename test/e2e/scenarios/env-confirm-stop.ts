@@ -28,6 +28,8 @@ import {
   readLog,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitEvent,
@@ -56,7 +58,7 @@ const confirmRun = (label: string, rules: ReadonlyArray<Rule>) => {
   mkdirSync(runFolder, { recursive: true });
   return OpenCodeDriver.use(
     {
-      tools: ["shell"],
+      hosts: shellScenarioHosts(),
       config: {
         permissions: [...rules],
         plugins: [
@@ -65,12 +67,12 @@ const confirmRun = (label: string, rules: ReadonlyArray<Rule>) => {
         ],
       },
     },
-    ({ llm, tools, directory, artifacts }) =>
+    ({ hosts, directory, artifacts }) =>
       Effect.gen(function* () {
-        const shells = yield* tools.control("shell");
+        const shells = shellCalls(hosts.shell);
         let child = "";
 
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(runFolder, request.body, index);
           captureToolResults(runFolder, request.body);
           const { last } = req;

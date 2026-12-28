@@ -25,6 +25,7 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -47,6 +48,7 @@ const stallNotices = (sessionID: string) =>
 
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       permissions: [{ action: "*", resource: "*", effect: "allow" }],
       plugins: [
@@ -58,11 +60,11 @@ export default OpenCodeDriver.use(
       ],
     },
   },
-  ({ llm, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
       const release = new Gate();
       let child = "";
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

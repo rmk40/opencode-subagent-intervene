@@ -33,6 +33,8 @@ import {
   recordRequest,
   runDir,
   runReports,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -48,17 +50,17 @@ if (!existsSync(join(REPO_ROOT, "dist", "index.js")))
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       experimental: { subagent_depth: 2 },
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory, artifacts }) =>
+  ({ hosts, directory, artifacts }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

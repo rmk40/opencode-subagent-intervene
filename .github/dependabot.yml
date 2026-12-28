@@ -24,11 +24,11 @@ updates:
   # job in ci.yml and the nightly vuln-scan.yml are what catch a vulnerable
   # dependency.
   #
-  # opencode-drive 2.5.0 pins @effect/platform-node packages and an
+  # opencode-drive 3.1.0 pins @effect/platform-node packages and an
   # @opencode/client build (0.0.0-dev-20807) made for an older effect, and
   # the e2e scenarios share one effect runtime with it. So package.json's
   # overrides give these the effect version in devDependencies:
-  # "opencode-drive@2.5.0" > "@effect/platform-node" and
+  # "opencode-drive@3.1.0" > "@effect/platform-node" and
   # "@effect/platform-node-shared", "@opencode/protocol@0.0.0-dev-20807" >
   # "effect" and "@opencode/schema@0.0.0-dev-20807" > "effect". Before
   # merging an opencode-group pull request, set those overrides to the new

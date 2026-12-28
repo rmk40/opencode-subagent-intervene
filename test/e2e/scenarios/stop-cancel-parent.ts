@@ -33,6 +33,8 @@ import {
   readLog,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -74,7 +76,7 @@ const subagentCall = (index: number, id: string, role: string) =>
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       experimental: { subagent_depth: 2 },
       permissions: [
@@ -87,12 +89,12 @@ export default OpenCodeDriver.use(
       ],
     },
   },
-  ({ llm, tools, directory, opencode, artifacts }) =>
+  ({ hosts, directory, opencode, artifacts }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let hub = "";
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

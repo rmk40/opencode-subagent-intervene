@@ -6,6 +6,7 @@ import {
   instanceFor,
   recordRequest,
   runDir,
+  scenarioHosts,
   waitIdle,
 } from "../harness";
 import {
@@ -122,6 +123,7 @@ const run = (configuration: (typeof configurations)[number]) => {
   );
   return OpenCodeDriver.use(
     {
+      hosts: scenarioHosts(),
       config: {
         plugins: contextPlugins(dir, {
           selfCompaction: configuration.selfCompaction,
@@ -141,12 +143,12 @@ const run = (configuration: (typeof configurations)[number]) => {
         },
       },
     },
-    ({ llm, directory }) =>
+    ({ hosts, directory }) =>
       Effect.gen(function* () {
         let reportedInput = 1000;
         let serial = 0;
         const compactVisibility = new Set<boolean>();
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(dir, request.body, index);
           compactVisibility.add(req.tools.includes("context_compact"));
           if (req.last.role === "user" && req.last.text.startsWith("SEED ")) {

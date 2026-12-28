@@ -32,6 +32,8 @@ import {
   recordRequest,
   reportBody,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitEvent,
@@ -49,20 +51,20 @@ const ENFORCED = "latch: interrupted a run in a stopped session";
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     // Drive's default blanket allow stays, so moving a session never waits on a prompt.
     config: {
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory, artifacts, opencode }) =>
+  ({ hosts, directory, artifacts, opencode }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       const locationB = resolve(directory, "..", "location-b");
       mkdirSync(locationB, { recursive: true });
       let child = "";
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

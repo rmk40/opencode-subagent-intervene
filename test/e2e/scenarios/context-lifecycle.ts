@@ -9,6 +9,8 @@ import {
   readLog,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   until,
   waitIdle,
@@ -38,22 +40,22 @@ type Mode = (typeof modes)[number];
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: contextPlugins(dir),
       compaction: { auto: false },
     },
   },
-  ({ llm, tools, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       const states = new Map<
         string,
         { mode: Mode; step: number; gate: Gate; summaryGate: Gate }
       >();
       const compactionRequests: { sessionID: string; at: number }[] = [];
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const compactID = /PROBE-COMPACTION<([^>]+)>/.exec(req.system)?.[1];
