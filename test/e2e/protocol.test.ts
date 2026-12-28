@@ -1,19 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { Effect, Stream } from "effect";
-import { Message, ToolCallID, type LanguageModel } from "@opencode/ai";
-import { AI, ai } from "@opencode/ai/effect";
-import type {
-  ChannelCheckpoint,
-  WebSocketChannelExchange,
-  WebSocketChannelExecutor,
-} from "@opencode/ai/internal";
+import { Effect, Queue, Stream } from "effect";
+import { Message, type LanguageModel } from "@opencode/ai";
+import { AI, WebSocket, ai } from "@opencode/ai/effect";
 import { anthropic } from "@opencode/ai/providers/anthropic";
 import { openai } from "@opencode/ai/providers/openai";
 import { compileRequest } from "@opencode/ai/testing";
 
 const warning =
   "160k / 200k input (80%) · 40k remaining · UI/context 64% of 250k · measured 2026-11-01T22:00:00Z · assumed default auto ~170k (10k away) · Context planning update. Continue while the next step and its expected output fit before the automatic-compaction point, leaving room for results not yet measured, and narrow large results when possible. This notice alone is not a reason to compact. · openai/gpt-5, initial context (no completed compaction) · Later messages and pending tool or subagent results are not included in this measurement.";
-const toolID = ToolCallID.make("call_read");
+const toolID = "call_read";
 const history = [
   Message.user("Review the source and continue with the next file."),
   Message.assistant([
@@ -91,129 +86,104 @@ describe("durable context warnings through released provider serializers", () =>
 
   test("uses incremental Responses continuation after durable append and falls back after rewriting history", async () => {
     const model = openai({ apiKey: "fixture-no-network" }).model("gpt-5");
-    // The Responses transport hands its channel driver to the WebSocket executor. This one keeps the
-    // driver and stops the call there, so nothing connects and the HTTP fallback never runs.
-    const prepare = async (messages: readonly Message[]) => {
-      let driver: WebSocketChannelExchange["driver"] | undefined;
-      const webSocket: WebSocketChannelExecutor = {
-        execute: (exchange) => {
-          driver = exchange.driver;
-          return Effect.die(
-            "fixture uses the prepared channel driver directly",
-          );
-        },
-      };
-      await Effect.runPromise(
-        ai
-          .stream(request(model, messages), { webSocket })
-          .pipe(Stream.runDrain, Effect.provide(AI.fetchLayer), Effect.exit),
-      );
-      if (!driver) throw new Error("Responses channel was not prepared");
-      return driver;
+    const replies = ["Proceeding.", "Next.", "Done.", "Finished."];
+    const sent: Record<string, unknown>[] = [];
+    const connector: WebSocket.Connector = {
+      connect: () =>
+        Effect.gen(function* () {
+          const inbox = yield* Queue.unbounded<string>();
+          return {
+            send: (frame: string) =>
+              Effect.sync(() => {
+                const turn = sent.push(record(JSON.parse(frame) as unknown));
+                const id = `resp_${turn}`;
+                Queue.offerUnsafe(
+                  inbox,
+                  JSON.stringify({
+                    type: "response.created",
+                    response: { id },
+                  }),
+                );
+                Queue.offerUnsafe(
+                  inbox,
+                  JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                      id,
+                      output: [
+                        {
+                          type: "message",
+                          id: `msg_${turn}`,
+                          role: "assistant",
+                          content: [
+                            { type: "output_text", text: replies[turn - 1] },
+                          ],
+                        },
+                      ],
+                    },
+                  }),
+                );
+              }),
+            receive: Stream.fromQueue(inbox),
+            close: Effect.asVoid(Queue.shutdown(inbox)),
+          };
+        }),
     };
-    const first = await prepare(history);
-    const create = await Effect.runPromise(first.create(undefined));
-    expect(create.mode).toBe("full");
-    await Effect.runPromise(
-      first.observe(
-        create,
-        JSON.stringify({
-          type: "response.created",
-          response: { id: "resp_1" },
-        }),
-      ),
-    );
-    const completed = await Effect.runPromise(
-      first.observe(
-        create,
-        JSON.stringify({
-          type: "response.completed",
-          response: {
-            id: "resp_1",
-            output: [
-              {
-                type: "message",
-                id: "msg_reply",
-                role: "assistant",
-                content: [{ type: "output_text", text: "Proceeding." }],
-              },
-            ],
-          },
-        }),
-      ),
-    );
-    expect(completed.type).toBe("completed");
-    const checkpoint: ChannelCheckpoint | undefined =
-      completed.type === "completed" ? completed.checkpoint : undefined;
-    expect(checkpoint).toBeDefined();
 
-    const stableHistory = [
+    const rewrittenWarning = warning.replace("80%", "90%");
+    const withWarning = (text: string) => [
       ...history,
       Message.assistant("Proceeding."),
-      Message.user(warning),
+      Message.user(text),
     ];
-    const second = await prepare(stableHistory);
-    const append = await Effect.runPromise(second.create(checkpoint));
-    expect(append.mode).toBe("incremental");
-    const frame = record(JSON.parse(append.message) as unknown);
-    expect(frame.previous_response_id).toBe("resp_1");
-    expect(list(frame.input)).toHaveLength(1);
-    expect(JSON.stringify(frame.input)).toContain(warning);
-
+    const third = (text: string) => [
+      ...withWarning(text),
+      Message.assistant("Next."),
+      Message.user("Continue."),
+    ];
+    // The last turn extends the third one and differs only in the warning, so only that
+    // rewrite can make it a full send.
+    const turns = [
+      history,
+      withWarning(warning),
+      third(warning),
+      [
+        ...third(rewrittenWarning),
+        Message.assistant("Done."),
+        Message.user("Keep going."),
+      ],
+    ];
     await Effect.runPromise(
-      second.observe(
-        append,
-        JSON.stringify({
-          type: "response.created",
-          response: { id: "resp_2" },
-        }),
-      ),
+      Effect.gen(function* () {
+        // Without HTTP fallback, a socket failure fails the test instead of reaching the network.
+        const pool = yield* WebSocket.pool({ connector, fallback: "never" });
+        for (const messages of turns)
+          yield* ai
+            .stream(request(model, messages), {
+              webSocket: { session: "fixture" },
+            })
+            .pipe(
+              Stream.runDrain,
+              Effect.provideService(WebSocket.Service, pool),
+            );
+      }).pipe(Effect.scoped, Effect.provide(AI.layerFetch)),
     );
-    const next = await Effect.runPromise(
-      second.observe(
-        append,
-        JSON.stringify({
-          type: "response.completed",
-          response: {
-            id: "resp_2",
-            output: [
-              {
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: "Next." }],
-              },
-            ],
-          },
-        }),
-      ),
+
+    expect(sent.map((frame) => frame.previous_response_id)).toEqual([
+      undefined,
+      "resp_1",
+      "resp_2",
+      undefined,
+    ]);
+    const [create, append, thirdSend, rewritten] = sent.map((frame) =>
+      list(frame.input),
     );
-    const nextCheckpoint =
-      next.type === "completed" ? next.checkpoint : undefined;
-    const third = await prepare([
-      ...stableHistory,
-      Message.assistant("Next."),
-      Message.user("Continue."),
-    ]);
-    const thirdSend = await Effect.runPromise(third.create(nextCheckpoint));
-    expect(thirdSend.mode).toBe("incremental");
-    expect(
-      list(record(JSON.parse(thirdSend.message) as unknown).input),
-    ).toHaveLength(1);
-    const rewritten = await prepare([
-      ...history,
-      Message.assistant("Proceeding."),
-      Message.user(warning.replace("80%", "90%")),
-      Message.assistant("Next."),
-      Message.user("Continue."),
-    ]);
-    expect(
-      (await Effect.runPromise(rewritten.create(nextCheckpoint))).mode,
-    ).toBe("full");
-    expect(
-      [create, append, thirdSend].filter((send) => send.mode === "full"),
-    ).toHaveLength(1);
-    expect(
-      [create, append, thirdSend].filter((send) => send.mode === "incremental"),
-    ).toHaveLength(2);
+    expect(append).toHaveLength(1);
+    expect(JSON.stringify(append)).toContain(warning);
+    expect(thirdSend).toHaveLength(1);
+    expect(JSON.stringify(thirdSend)).toContain("Continue.");
+    expect(create?.length).toBeGreaterThan(1);
+    expect(rewritten?.length).toBeGreaterThan(1);
+    expect(JSON.stringify(rewritten)).toContain(rewrittenWarning);
   });
 });
