@@ -28,6 +28,8 @@ import {
   readLog,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -62,7 +64,7 @@ if (!existsSync(join(REPO_ROOT, "dist", "index.js")))
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [
         { action: "*", resource: "*", effect: "allow" },
@@ -74,12 +76,12 @@ export default OpenCodeDriver.use(
       ],
     },
   },
-  ({ llm, tools, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       const children = new Map<number, string>();
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

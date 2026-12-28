@@ -39,6 +39,9 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
+  shellCalls,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitEvent,
@@ -163,19 +166,19 @@ let keptArtifacts: string | undefined;
 const stopServer = OpenCodeDriver.use(
   {
     keepArtifacts: true,
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: [probePlugin(firstServerDir), subagentIntervene],
     },
   },
-  ({ llm, tools, directory, artifacts }) =>
+  ({ hosts, directory, artifacts }) =>
     Effect.gen(function* () {
       keptArtifacts = artifacts;
       const folder = firstServerDir;
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let child = "";
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(folder, request.body, index);
         captureToolResults(folder, request.body);
         const { last } = req;
@@ -279,10 +282,10 @@ const warmServer = (stopped: Stopped) => {
   const { parent, child, location } = stopped;
   setLocationPlugins(location, [probePlugin(folder), subagentIntervene]);
   return OpenCodeDriver.use(
-    { config: { permissions: [], plugins: [] } },
-    ({ llm, opencode, artifacts }) =>
+    { hosts: scenarioHosts(), config: { permissions: [], plugins: [] } },
+    ({ hosts, opencode, artifacts }) =>
       Effect.gen(function* () {
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(folder, request.body, index);
           captureToolResults(folder, request.body);
           const { last } = req;
@@ -350,10 +353,10 @@ const coldServer = (stopped: Stopped, idleBefore: number | undefined) => {
   const { child, location } = stopped;
   setLocationPlugins(location, [probePlugin(folder), subagentIntervene]);
   return OpenCodeDriver.use(
-    { config: { permissions: [], plugins: [] } },
-    ({ llm, opencode, artifacts }) =>
+    { hosts: scenarioHosts(), config: { permissions: [], plugins: [] } },
+    ({ hosts, opencode, artifacts }) =>
       Effect.gen(function* () {
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(folder, request.body, index);
           if (req.role === "child") return wokenReply(req.last.text);
           return Stream.make(Llm.text("other"));
@@ -424,14 +427,15 @@ const coldGlobalServer = (stopped: Stopped) => {
   setLocationPlugins(location, undefined);
   return OpenCodeDriver.use(
     {
+      hosts: scenarioHosts(),
       config: {
         permissions: [],
         plugins: [probePlugin(folder), subagentIntervene],
       },
     },
-    ({ llm, opencode, artifacts, directory }) =>
+    ({ hosts, opencode, artifacts, directory }) =>
       Effect.gen(function* () {
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(folder, request.body, index);
           if (req.role === "child") return wokenReply(req.last.text);
           return Stream.make(Llm.text("other"));

@@ -9,6 +9,7 @@ import {
   instances,
   recordRequest,
   runDir,
+  scenarioHosts,
   until,
   waitIdle,
 } from "../harness";
@@ -25,6 +26,7 @@ const dir = runDir("context-warning-milestones");
 const limit = { context: 1000000, input: 200000, output: 16000 };
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       plugins: contextPlugins(dir),
       compaction: { auto: false },
@@ -41,10 +43,10 @@ export default OpenCodeDriver.use(
       },
     },
   },
-  ({ llm, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
       let serial = 0;
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         if (req.system.includes("PROBE-COMPACTION"))
           return Stream.make(Llm.text(compactionSummary), usage(1000));

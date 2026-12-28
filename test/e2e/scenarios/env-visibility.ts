@@ -22,6 +22,7 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
   until,
   waitIdle,
 } from "../harness";
@@ -97,14 +98,15 @@ const visibilityRun = (
   mkdirSync(runFolder, { recursive: true });
   return OpenCodeDriver.use(
     {
+      hosts: scenarioHosts(),
       config: {
         ...config,
         plugins: [probePlugin(runFolder), { package: REPO_ROOT, options: {} }],
       },
     },
-    ({ llm, directory }) =>
+    ({ hosts, directory }) =>
       Effect.gen(function* () {
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(runFolder, request.body, index);
           const { last } = req;
           if (req.role === "parent") {

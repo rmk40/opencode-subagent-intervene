@@ -11,6 +11,7 @@ import {
   instanceFor,
   recordRequest,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   waitIdle,
 } from "../harness";
@@ -29,14 +30,15 @@ const CONFIGURED = "configured auto ~900k (49.7k away)";
 const dir = runDir("context-compaction-buffer");
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       plugins: contextPlugins(dir, { compactionBuffer: "10%" }),
       compaction: { auto: false },
     },
   },
-  ({ llm, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         if (req.last.role === "user" && req.last.text.includes("SEED"))

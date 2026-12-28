@@ -12,6 +12,8 @@ import {
   readLog,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -28,14 +30,14 @@ const dir = runDir("context-stop");
 type InboxInput = Parameters<OpenCode["session"]["inbox"]["list"]>[0];
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: { plugins: contextPlugins(dir), compaction: { auto: false } },
   },
-  ({ llm, tools, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let child = "";
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         if (req.system.includes("PROBE-COMPACTION"))

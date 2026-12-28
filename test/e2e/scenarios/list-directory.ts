@@ -26,6 +26,7 @@ import {
   readLlm,
   recordRequest,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -51,17 +52,18 @@ const listRun = (label: string, codeMode: boolean) => {
       ];
   return OpenCodeDriver.use(
     {
+      hosts: scenarioHosts(),
       config: {
         permissions: [...rules],
         plugins: [probePlugin(runFolder), { package: REPO_ROOT, options: {} }],
       },
     },
-    ({ llm, directory, opencode }) =>
+    ({ hosts, directory, opencode }) =>
       Effect.gen(function* () {
         const locationB = resolve(directory, "..", "location-b");
         mkdirSync(locationB, { recursive: true });
 
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(runFolder, request.body, index);
           captureToolResults(runFolder, request.body);
           const { last } = req;

@@ -30,6 +30,8 @@ import {
   recordRequest,
   runDir,
   runReports,
+  shellCalls,
+  shellScenarioHosts,
   until,
   waitEvent,
   writeLine,
@@ -96,20 +98,20 @@ const toolCall = (
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let child = "";
       const stop = (id: string, sessionIDs: string[]) =>
         toolCall(id, "subagent_stop", { sessionIDs, reason: REASON });
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         recordToolResults(request.body);
         const { last } = req;

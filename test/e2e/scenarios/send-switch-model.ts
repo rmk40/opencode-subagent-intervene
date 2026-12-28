@@ -24,6 +24,8 @@ import {
   REPO_ROOT,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -61,7 +63,7 @@ const INVALID: ReadonlyArray<readonly [string, Record<string, string>]> = [
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [
         { action: "subagent", resource: "forbidden", effect: "deny" },
@@ -90,13 +92,13 @@ export default OpenCodeDriver.use(
       },
     },
   },
-  ({ llm, tools, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       let child = "";
       const childRequests: ChildRequest[] = [];
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const body =

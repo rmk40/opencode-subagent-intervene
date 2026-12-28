@@ -18,6 +18,8 @@ import {
   REPO_ROOT,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   until,
   waitEvent,
   writeLine,
@@ -140,16 +142,16 @@ const sameSet = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory }) =>
+  ({ hosts, directory }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         recordToolResults(request.body);
         const { last } = req;

@@ -10,7 +10,16 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Effect, Option, Stream } from "effect";
-import { Llm, type Tool } from "opencode-drive";
+import {
+  Llm,
+  llm,
+  type StaticToolError,
+  tool,
+  type Tool,
+  type ToolHelpers,
+  type ToolQueries,
+  tui,
+} from "opencode-drive";
 
 // Drive compiles scripts into its own runtime directory, so `import.meta.url` does not point at
 // the repository. Scripts run from the repository root (see the `probe` package script).
@@ -633,14 +642,54 @@ export class Gate {
 }
 
 /**
+ * The hosts of a scenario run: the simulated model, and a headless TUI, whose start boots the
+ * project location and so loads its plugins. `shellScenarioHosts` also intercepts OpenCode's shell
+ * tool, so the script settles its calls.
+ */
+export const scenarioHosts = () => ({ ui: tui(), llm: llm() });
+export const shellScenarioHosts = () => ({
+  ...scenarioHosts(),
+  shell: tool("shell"),
+});
+
+type ShellHost = ToolQueries<Tool.ShellInput, StaticToolError> &
+  ToolHelpers<Tool.ShellResult, string | Tool.ShellResult, StaticToolError>;
+
+export interface ShellCall {
+  readonly id: string;
+  readonly input: Tool.ShellInput;
+  readonly progress: (
+    output: string | Tool.ShellResult,
+  ) => Effect.Effect<void, StaticToolError>;
+  readonly succeed: (
+    result: Tool.ShellResult,
+  ) => Effect.Effect<void, StaticToolError>;
+  /** Completes when OpenCode interrupts the call before it settles. */
+  readonly awaitInterrupted: () => Effect.Effect<void>;
+}
+
+export interface ShellCalls {
+  readonly take: (id: string) => Effect.Effect<ShellCall, StaticToolError>;
+}
+
+export const shellCalls = (host: ShellHost): ShellCalls => ({
+  take: (id) =>
+    host.take(id).pipe(
+      Effect.map((call) => ({
+        id: call.id,
+        input: call.input,
+        progress: (output) => host.progress(call.id, output),
+        succeed: (result) => host.succeed(call.id, result),
+        awaitInterrupted: () => call.awaitCancelled(),
+      })),
+    ),
+});
+
+/**
  * Takes the controlled tool call with model call ID `id`, failing the program when it does not
  * arrive within `timeoutMs`, so a missing call ends the run instead of blocking it.
  */
-export const takeCall = <I, R>(
-  calls: Tool.ControlledCalls<I, R>,
-  id: string,
-  timeoutMs = 20_000,
-) =>
+export const takeCall = (calls: ShellCalls, id: string, timeoutMs = 20_000) =>
   calls.take(id).pipe(
     Effect.orDie,
     Effect.timeoutOption(timeoutMs),

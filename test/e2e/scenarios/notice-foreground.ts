@@ -32,6 +32,7 @@ import {
   recordRequest,
   reportBody,
   runDir,
+  scenarioHosts,
   toolCallResponse,
   until,
   waitIdle,
@@ -66,6 +67,7 @@ const subagentParts = (messages: ReadonlyArray<unknown>) =>
 
 export default OpenCodeDriver.use(
   {
+    hosts: scenarioHosts(),
     config: {
       permissions: [
         { action: "*", resource: "*", effect: "allow" },
@@ -80,9 +82,9 @@ export default OpenCodeDriver.use(
       ],
     },
   },
-  ({ llm, directory, opencode, artifacts }) =>
+  ({ hosts, directory, opencode, artifacts }) =>
     Effect.gen(function* () {
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;

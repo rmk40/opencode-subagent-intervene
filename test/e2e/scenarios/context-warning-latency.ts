@@ -8,6 +8,7 @@ import {
   readLog,
   recordRequest,
   runDir,
+  scenarioHosts,
   waitIdle,
   writeLine,
 } from "../harness";
@@ -27,16 +28,17 @@ const run = (enabled: boolean) => {
   const dir = runDir(`context-warning-latency-${enabled}`);
   return OpenCodeDriver.use(
     {
+      hosts: scenarioHosts(),
       config: {
         plugins: contextPlugins(dir, { contextNotices: enabled }),
         compaction: { auto: false },
       },
     },
-    ({ llm, directory }) =>
+    ({ hosts, directory }) =>
       Effect.gen(function* () {
         let step = 0;
         const requests: { index: number; userTexts: string[] }[] = [];
-        yield* llm.serve((request, index) => {
+        yield* hosts.llm.serve((request, index) => {
           const req = recordRequest(dir, request.body, index);
           captureToolResults(dir, request.body);
           requests.push({

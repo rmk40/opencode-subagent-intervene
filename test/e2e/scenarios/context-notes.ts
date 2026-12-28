@@ -20,6 +20,8 @@ import {
   readLlm,
   recordRequest,
   runDir,
+  shellCalls,
+  shellScenarioHosts,
   takeCall,
   toolCallResponse,
   until,
@@ -69,7 +71,7 @@ const messageList = (body: unknown): unknown[] => {
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: contextPlugins(dir, {
@@ -88,12 +90,12 @@ export default OpenCodeDriver.use(
       },
     },
   },
-  ({ llm, tools, directory, opencode }) =>
+  ({ hosts, directory, opencode }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       const captured: Captured[] = [];
       let child = "";
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const parsed = recordRequest(dir, request.body, index);
         // An instruction update can follow the tool result as a system message; route on the
         // newest conversation message instead.

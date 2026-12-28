@@ -9,7 +9,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
-import { Llm, OpenCodeDriver, type Tool } from "opencode-drive";
+import { Llm, OpenCodeDriver } from "opencode-drive";
 import {
   call,
   captureToolResults,
@@ -28,6 +28,9 @@ import {
   recordRequest,
   runDir,
   takeCall,
+  type ShellCall,
+  shellCalls,
+  shellScenarioHosts,
   toolCallResponse,
   until,
   waitEvent,
@@ -41,8 +44,6 @@ const REASON = "racing the finish";
  */
 const OFFSETS = [-10, -5, 0, 3, 5, 6, 7, 8, 10, 20] as const;
 
-type ShellCall = Tool.ControlledCall<Tool.ShellInput, Tool.ShellResult>;
-
 if (!existsSync(join(REPO_ROOT, "dist", "index.js")))
   throw new Error("dist/index.js is missing; run `bun run build` first");
 
@@ -54,15 +55,15 @@ interface Race {
 
 export default OpenCodeDriver.use(
   {
-    tools: ["shell"],
+    hosts: shellScenarioHosts(),
     config: {
       permissions: [],
       plugins: [probePlugin(dir), { package: REPO_ROOT, options: {} }],
     },
   },
-  ({ llm, tools, directory, artifacts }) =>
+  ({ hosts, directory, artifacts }) =>
     Effect.gen(function* () {
-      const shells = yield* tools.control("shell");
+      const shells = shellCalls(hosts.shell);
       const races = new Map<number, Race>();
 
       /** Releases the round's shell and calls subagent_stop, `offset` ms apart. */
@@ -94,7 +95,7 @@ export default OpenCodeDriver.use(
         );
       };
 
-      yield* llm.serve((request, index) => {
+      yield* hosts.llm.serve((request, index) => {
         const req = recordRequest(dir, request.body, index);
         captureToolResults(dir, request.body);
         const { last } = req;
