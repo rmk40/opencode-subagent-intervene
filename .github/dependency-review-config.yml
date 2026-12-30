@@ -36,10 +36,4 @@ deny-packages: []
 # after "GHSA". With no exceptions, write `allow-ghsas: []` or remove the
 # key. A bare `allow-ghsas:` with no items reads as null, which the action
 # rejects.
-allow-ghsas:
-  # glob
-  - GHSA-3g3m-2fjr-6pw4
-  - GHSA-qxr8-q827-836c
-  # minimatch
-  - GHSA-g3hv-75wg-m249
-  - GHSA-c859-jr93-m5j4
+allow-ghsas: []

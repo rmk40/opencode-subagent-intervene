@@ -85,6 +85,8 @@
     "@opencode/schema@0.0.0-dev-20807": {
       "effect": "4.1.0"
     },
+    "glob": "^15.0.20",
+    "minimatch": "^11.0.31",
     "tar": "^8.2.2"
   }
 }

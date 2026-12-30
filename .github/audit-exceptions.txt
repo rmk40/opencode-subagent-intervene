@@ -14,18 +14,6 @@
 # GHSA IDs, and the check fails when the two differ. To add an exception,
 # add its line here and its ID there, then run `bun scripts/check-audit.mjs`.
 #
-# Every advisory below is in a dev dependency that the published package
-# does not ship: the package declares no dependencies, and dist bundles only
-# this repository's code. They all come through @opencode/util, which the
-# dev dependency @opencode/plugin requires. Its latest release, 2.7.0, pins
-# glob 13.0.5 and minimatch 10.2.5. The fixes are in glob 14 and minimatch
-# 11, so they wait for an OpenCode release that moves those pins. Remove a
-# line when the update that fixes it lands.
-
-# glob 13.0.5, pinned exactly by @opencode/util 2.6.6.
-GHSA-3g3m-2fjr-6pw4 2027-03-12 glob 13.0.5 pinned by @opencode/util 2.6.6 under @opencode/plugin, dev only and not shipped
-GHSA-qxr8-q827-836c 2027-03-12 glob 13.0.5 pinned by @opencode/util 2.6.6 under @opencode/plugin, dev only and not shipped
-
-# minimatch 10.2.5, pinned exactly by @opencode/util 2.6.6.
-GHSA-g3hv-75wg-m249 2027-03-12 minimatch 10.2.5 pinned by @opencode/util 2.6.6 under @opencode/plugin, dev only and not shipped
-GHSA-c859-jr93-m5j4 2027-03-12 minimatch 10.2.5 pinned by @opencode/util 2.6.6 under @opencode/plugin, dev only and not shipped
+# An exception is the last resort. An entry in the `overrides` of
+# package.json forces a fixed version under a dependency that pins a
+# vulnerable one.

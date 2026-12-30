@@ -1111,10 +1111,11 @@ release. The `effect` and `@effect/*` overrides in `package.json` exist because 
 pins packages built for an older effect than the scenarios run on and can go once an opencode-drive
 release depends on the same effect version.
 
-The `tar` override replaces the 7.x that pacote and node-gyp require under `@opencode/util`, because
-no 7.x release fixes its advisories. Nothing here runs that `tar`. pacote cannot extract a package
-with `tar` 8, so a test that installs an npm plugin through this tree's `@opencode/util` would fail.
-Remove the override once an OpenCode release brings in a `tar` with no open advisory.
+The `glob`, `minimatch` and `tar` overrides replace the versions that `@opencode/util` and the npm
+libraries under it ask for, because no release in those majors fixes every advisory. Nothing here
+runs those three packages. pacote cannot extract a package with `tar` 8, so a test that installs an
+npm plugin through this tree's `@opencode/util` would fail. Remove each override once an OpenCode
+release brings in a version with no open advisory.
 
 To release, start from a clean working tree, run `npm version patch -m "chore(release): %s"` (or
 `minor`, `major`), and `git push --follow-tags`. The tag starts the Release workflow, which publishes
