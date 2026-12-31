@@ -4,7 +4,9 @@ import {
   call,
   captureToolResults,
   capturedToolResult,
+  exploreMayExecute,
   finishScenario,
+  hostVersion,
   instanceFor,
   readLlm,
   recordRequest,
@@ -109,6 +111,9 @@ const run = (
         const instance = yield* Effect.promise(() =>
           instanceFor(dir, directory),
         );
+        const exploreExecutes = exploreMayExecute(
+          yield* Effect.promise(() => hostVersion(instance)),
+        );
         yield* Effect.promise(() =>
           call(instance, "model.limit", { context: 250000, input: 200000 }),
         );
@@ -186,7 +191,7 @@ const run = (
             answers[role]?.includes(`FINAL-${role}-180K`) === true;
           checks[`${role}:codeModeSelection`] =
             first?.tools.includes("execute") ===
-            (codeMode && role === "general");
+            (codeMode && (role === "general" || exploreExecutes));
           checks[`${role}:notInCodeModeCatalog`] =
             first?.catalog.every(
               (name) =>

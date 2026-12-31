@@ -5,7 +5,9 @@
 // tool result, and the idle child stays stopped when its grandchild's cancelled notice arrives.
 // The parent hears the busy child's cancelled notice. OpenCode 2.3 and later also report every run
 // of a subagent that ends, so a run of the idle child that the stop or the latch interrupts adds a
-// cancelled report about it; nothing else reaches the parent.
+// cancelled report about it; nothing else reaches the parent. Before the stop the parent has heard
+// that the idle child finished, except from OpenCode 2.7, which holds that report while the
+// grandchild runs.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Option, Stream } from "effect";
@@ -15,9 +17,12 @@ import {
   captureToolResults,
   capturedToolResult,
   codeModeValue,
+  completionNotices,
   events,
   finishScenario,
   forSession,
+  holdsReportsForBackgroundWork,
+  hostVersion,
   instanceFor,
   isBusy,
   LIST_SUBTREE_CODE,
@@ -136,6 +141,9 @@ export default OpenCodeDriver.use(
       });
 
       const instance = yield* Effect.promise(() => instanceFor(dir, directory));
+      const reportHeld = holdsReportsForBackgroundWork(
+        yield* Effect.promise(() => hostVersion(instance)),
+      );
       const ctl = <T = unknown>(
         op: string,
         args: Record<string, unknown> = {},
@@ -171,6 +179,7 @@ export default OpenCodeDriver.use(
         gc === undefined
       )
         return yield* Effect.die(new Error("missing sessions"));
+      yield* wait(waiter, "session.execution.succeeded", 0);
       yield* Effect.promise(() =>
         until(
           "parent, waiter, and finished child at rest",
@@ -178,7 +187,7 @@ export default OpenCodeDriver.use(
             const completed = notices(dir, parent).filter((n) =>
               JSON.stringify(n.metadata).includes('"completed"'),
             ).length;
-            if (completed < 2) return undefined;
+            if (completed < (reportHeld ? 1 : 2)) return undefined;
             for (const id of [parent, waiter, done])
               if (await isBusy(instance, id, 150)) return undefined;
             return true;
@@ -189,6 +198,10 @@ export default OpenCodeDriver.use(
       yield* Effect.sleep(500);
       const busyBefore = yield* busyNow(busy);
       const gcBefore = yield* busyNow(gc);
+      const reportsBefore = {
+        waiter: completionNotices(dir, parent, waiter).length,
+        done: completionNotices(dir, parent, done).length,
+      };
 
       const stopAt = Date.now();
       yield* ctl("prompt", { sessionID: parent, text: "CMD-STOP-ALL" });
@@ -270,7 +283,11 @@ export default OpenCodeDriver.use(
         dir,
         parent,
         sessions: { busy, waiter, done, gc },
-        before: { busyRunning: busyBefore, grandchildRunning: gcBefore },
+        before: {
+          busyRunning: busyBefore,
+          grandchildRunning: gcBefore,
+          reports: reportsBefore,
+        },
         stopText,
         parentRun: {
           eventsAfterStop: parentTyped.map((e) => ({
@@ -297,6 +314,9 @@ export default OpenCodeDriver.use(
 
       const checks = {
         setUp: busyBefore && gcBefore,
+        parentHeardFinishedRuns:
+          reportsBefore.done === 1 &&
+          reportsBefore.waiter === (reportHeld ? 0 : 1),
         busyShellInterrupted: Option.isSome(busyInterrupted),
         grandchildShellInterrupted: Option.isSome(gcInterrupted),
         busyStopped: lineFor(busy)?.endsWith(": stopped") === true,
