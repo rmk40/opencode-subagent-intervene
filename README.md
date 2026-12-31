@@ -1107,9 +1107,15 @@ bun run probe ./test/e2e/smoke.ts
 ```
 
 CI runs every scenario on pushes to `main` and once a week, against OpenCode 2.2.0 and the latest
-release. The overrides in `package.json` exist because opencode-drive 3.1.0 pins packages built for
-an older effect than the scenarios run on and can go once an opencode-drive release depends on the
-same effect version.
+release. The `effect` and `@effect/*` overrides in `package.json` exist because opencode-drive 3.1.0
+pins packages built for an older effect than the scenarios run on and can go once an opencode-drive
+release depends on the same effect version.
+
+The `glob`, `minimatch` and `tar` overrides replace the versions that `@opencode/util` and the npm
+libraries under it ask for, because no release in those majors fixes every advisory. Nothing here
+runs those three packages. pacote cannot extract a package with `tar` 8, so a test that installs an
+npm plugin through this tree's `@opencode/util` would fail. Remove each override once an OpenCode
+release brings in a version with no open advisory.
 
 To release, start from a clean working tree, run `npm version patch -m "chore(release): %s"` (or
 `minor`, `major`), and `git push --follow-tags`. The tag starts the Release workflow, which publishes
