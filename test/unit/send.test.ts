@@ -1590,7 +1590,7 @@ function waking(spec: SessionSpec = {}): World {
 }
 
 const WOKE =
-  "It was idle, so your message started a new run of it. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
+  "It was idle, so your message started a new run of it. When that run ends, or only once background work it has running ends too, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
 
 /** The agents the caller was checked to be allowed to run as subagents, in order. */
 function checkedAgents(world: World): string[] {
@@ -1653,7 +1653,7 @@ describe("waking an idle subagent", () => {
     ]);
     expect(output.status).toBe("woke");
     expect(content).toBe(
-      'Switched c1 (reviewer, "Add CSV export") from agent general to reviewer and from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high. Message sent. openai/gpt-5#high is the configured model of agent reviewer. It was idle, so your message started a new run of it with the new agent and model. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don\'t need to continue it with subagent. If you continue it later with subagent, pass agent reviewer: any other agent name switches its agent again.',
+      'Switched c1 (reviewer, "Add CSV export") from agent general to reviewer and from model anthropic/claude-sonnet-4-5 to openai/gpt-5#high. Message sent. openai/gpt-5#high is the configured model of agent reviewer. It was idle, so your message started a new run of it with the new agent and model. When that run ends, or only once background work it has running ends too, its reply reaches you as a subagent report, the same as after subagent. You don\'t need to continue it with subagent. If you continue it later with subagent, pass agent reviewer: any other agent name switches its agent again.',
     );
   });
 

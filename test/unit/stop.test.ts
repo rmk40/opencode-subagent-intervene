@@ -828,6 +828,61 @@ describe("writes and interrupts", () => {
   });
 });
 
+describe("interrupt order around idle sessions", () => {
+  test("interrupts an idle session before the running one it launched", async () => {
+    const world = new World()
+      .add("c1")
+      .add("g1", { parentID: "c1", state: "running" });
+    const output = await world.run({ sessionIDs: ["c1"] });
+    expect(world.trace).toEqual([
+      "set latch/g1/gen",
+      "set latch/c1/gen",
+      "set note/c1/gen",
+      "interrupt c1",
+      "interrupt g1",
+    ]);
+    expect(results(output)).toEqual({ c1: "already_idle", g1: "stopped" });
+  });
+
+  test("interrupts every idle session of a chain before the ones below it", async () => {
+    const world = new World()
+      .add("c1")
+      .add("g1", { parentID: "c1" })
+      .add("gg1", { parentID: "g1", state: "running" });
+    await world.run({ sessionIDs: ["c1"] });
+    expect(world.control.interrupts).toEqual(["c1", "g1", "gg1"]);
+  });
+
+  test("moves only idle sessions with subagents ahead and keeps the rest deepest first", async () => {
+    const world = new World()
+      .add("leaf")
+      .add("c1", { state: "running" })
+      .add("g1", { parentID: "c1" })
+      .add("gg1", { parentID: "g1", state: "running" });
+    await world.run({ sessionIDs: ["leaf", "c1"] });
+    expect(world.control.interrupts).toEqual(["g1", "gg1", "leaf", "c1"]);
+  });
+
+  test("interrupts a session in unknown state after the ones below it", async () => {
+    const world = new World()
+      .add("c1", { state: "unknown" })
+      .add("g1", { parentID: "c1", state: "running" });
+    await world.run({ sessionIDs: ["c1"] });
+    expect(world.control.interrupts).toEqual(["g1", "c1"]);
+  });
+
+  test("interrupts an idle session found in a settle round before the running one it launched", async () => {
+    const world = new World().add("c1", { state: "running" });
+    world.onInterrupt = (id) => {
+      if (id !== "c1") return;
+      world.add("g1", { parentID: "c1" });
+      world.add("gg1", { parentID: "g1", state: "running" });
+    };
+    await world.run({ sessionIDs: ["c1"] });
+    expect(world.control.interrupts).toEqual(["c1", "g1", "gg1"]);
+  });
+});
+
 type Takeover = (world: World, sessionID: SessionID) => Promise<void>;
 
 /** Ways a session is taken over from this stop while it runs, and the result it then reports. */
@@ -1127,13 +1182,15 @@ describe("cancellation", () => {
     ["after a latch, before the next", "set latch/g1/gen", 1],
     ["after a root's latch, before its note", "set latch/c1/gen", 2],
     ["after the note, before the first interrupt", "set note/c1/gen", 3],
+    ["at the probe before the first interrupts", "observe #1", 3],
     ["between a latch check and its interrupt", "scan latch/g1/", 3],
     ["between two interrupts", "interrupt g1", 4],
     ["after the first interrupts, before settling", "interrupt c1", 5],
     ["during the settle wait", "wait c1", 5],
     ["between latches of sessions found mid-stop", "set latch/g2/gen", 6],
+    ["at the probe before the retry interrupts", "observe #3", 7],
     ["between retry interrupts", "interrupt g2", 8],
-    ["at the last probe, before classifying", "observe #2", 10],
+    ["at the last probe, before classifying", "observe #4", 10],
   ];
 
   test.each(POINTS)(

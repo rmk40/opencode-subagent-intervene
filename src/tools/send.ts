@@ -63,7 +63,7 @@ export const DESCRIPTION =
 
 /** The description when a message wakes an idle subagent the caller launched. */
 export const WAKE_DESCRIPTION =
-  "Send a message to one of your subagents without stopping it, for example to correct or add to its instructions, and optionally switch its model or agent. It reaches running subagents launched by your subagents too. It never interrupts: a running subagent reads the message, and starts using a new model or agent, at its next model request, after its current tool calls finish, or only after someone answers a permission prompt it is waiting on. A message to an idle subagent you launched wakes it: it starts a new run that reads your message, and its reply reaches you as a subagent report when that run ends, the same as after subagent. To redirect a running subagent right away, stop it with subagent_stop and continue it with subagent.";
+  "Send a message to one of your subagents without stopping it, for example to correct or add to its instructions, and optionally switch its model or agent. It reaches running subagents launched by your subagents too. It never interrupts: a running subagent reads the message, and starts using a new model or agent, at its next model request, after its current tool calls finish, or only after someone answers a permission prompt it is waiting on. A message to an idle subagent you launched wakes it: it starts a new run that reads your message, and its reply reaches you as a subagent report when that run ends, or only once background work it has running ends too, the same as after subagent. To redirect a running subagent right away, stop it with subagent_stop and continue it with subagent.";
 
 export const Input = Schema.Struct({
   sessionID: Schema.String.annotate({
@@ -102,7 +102,7 @@ export const Output = Schema.Struct({
     Schema.Literals(["sent", "delivered", "queued", "unconfirmed", "woke"]),
   ).annotate({
     description:
-      "sent: it is running, or its state is unknown, and has not read the message yet; it reads it at its next step. delivered: it has already read the message, and may have finished its run since. queued: it finished its run without reading the message, which waits until it is next continued. unconfirmed: it finished its run, and whether it read the message first could not be checked; if it did not, the message waits until it is next continued. woke: it was idle, and the message started a new run of it; its reply arrives as a subagent report when that run ends. Absent when the call carried no message.",
+      "sent: it is running, or its state is unknown, and has not read the message yet; it reads it at its next step. delivered: it has already read the message, and may have finished its run since. queued: it finished its run without reading the message, which waits until it is next continued. unconfirmed: it finished its run, and whether it read the message first could not be checked; if it did not, the message waits until it is next continued. woke: it was idle, and the message started a new run of it; its reply arrives as a subagent report when that run ends, or only once background work it has running ends too. Absent when the call carried no message.",
   }),
   switched: Schema.optionalKey(
     Schema.Struct({
@@ -274,7 +274,7 @@ const CONTINUE_NOW_NOTE =
   "To continue it now, call subagent with its sessionID.";
 
 const WOKE_NOTE =
-  "When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
+  "When that run ends, or only once background work it has running ends too, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.";
 
 /** What a send or switch reported in its note depends on. */
 interface Described {
