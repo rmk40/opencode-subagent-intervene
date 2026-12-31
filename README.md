@@ -269,6 +269,9 @@ version it can't read, a prerelease of 2.3.0 such as `2.3.0-beta.1` and a develo
 Message sent to ses_8a0d2c71bffeTz4WqLx9mNc5Hd (general, "Add CSV export"). It was idle, so your message started a new run of it. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.
 ```
 
+From OpenCode 2.7, the report also waits for background work the subagent has running (see
+[Limits](#limits)).
+
 Right after a wake, the result's `state` can still read `idle`, because the new run may not have
 started yet.
 
@@ -922,6 +925,12 @@ were called tasks and plugins use a different API.
   starts a run to read it. Such runs start when a stopped subagent's background shell or its own
   subagent finishes. A subagent stopped together with its own subagents usually gets one right
   after the stop, because their cancelled notices arrive while its own run winds down.
+- **An idle subagent may not have reported yet.** From OpenCode 2.7, a subagent that ends its run
+  while its background shell or its own subagent still works reports to its parent only after that
+  work ends. A shell started with `persistent: true` doesn't delay the report. The plugin shows the
+  waiting subagent as idle, and `all: true` skips it when only a shell is left. Stop it by session
+  ID in that case. The result says `already idle`, and once the shell finishes the parent gets a
+  cancelled notice instead of the answer the subagent had written.
 - **A woken run can still send one model request.** Only the copy of the plugin loaded for the
   subagent's own project can hold a run before its model request. That copy also lets the run go
   ahead when it has received no events since it loaded or since its event stream last reconnected,
