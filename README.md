@@ -40,7 +40,7 @@ A few things make that work in practice:
   subagent's queue. The subagent reads it as soon as its current tool calls finish, and nothing it
   was doing is thrown away. The same call can move the subagent to another model or agent from its
   next model request. On OpenCode 2.3 and later a message also wakes an idle subagent the parent
-  launched. Its reply comes back to the parent as a subagent report when its new run ends.
+  launched. Its reply comes back to the parent as a subagent report.
 - **The parent hears when a subagent is stuck.** A subagent waiting on a permission prompt or a
   question can sit there for hours if nobody is watching. After a minute, the plugin tells the
   parent, which can then tell you or stop it. A subagent that shows no progress for ten minutes
@@ -170,7 +170,9 @@ usual.
 What happens during a stop:
 
 1. The plugin records the stop for the subagent and everything below it, then interrupts them,
-   deepest first. It always interrupts without resuming queued work.
+   deepest first. A subagent that is already idle is interrupted before the ones below it, so
+   that their cancelled notices wake it and it reports to its parent. With `latch` off, that new
+   run can continue after the stop. The plugin always interrupts without resuming queued work.
 2. It waits for them to settle, up to three rounds of 4 seconds, and stops anything new that
    appeared below them in the meantime. A wait that ends because OpenCode has no run left for a
    subagent counts as evidence that it is idle, which is how a run with no recorded end is told
@@ -252,7 +254,7 @@ seen some.
 | `delivered`   | It already read the message, and may have finished its run since                                                                        |
 | `queued`      | It finished its run without reading the message; the message is delivered when the subagent is continued                                |
 | `unconfirmed` | It finished its run, and whether it read the message first can't be checked; if it didn't, the message is delivered when it's continued |
-| `woke`        | It was idle, so the message started a new run of it. Its reply reaches the parent as a subagent report when that run ends               |
+| `woke`        | It was idle, so the message started a new run of it. Its reply reaches the parent as a subagent report, as described below              |
 
 A call that switches the model or agent without a message has no `status`.
 
@@ -266,8 +268,11 @@ version it can't read, a prerelease of 2.3.0 such as `2.3.0-beta.1` and a develo
 `2.4.0-beta.1`, doesn't.
 
 ```text
-Message sent to ses_8a0d2c71bffeTz4WqLx9mNc5Hd (general, "Add CSV export"). It was idle, so your message started a new run of it. When that run ends, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.
+Message sent to ses_8a0d2c71bffeTz4WqLx9mNc5Hd (general, "Add CSV export"). It was idle, so your message started a new run of it. When that run ends, or only once background work it has running ends too, its reply reaches you as a subagent report, the same as after subagent. You don't need to continue it with subagent.
 ```
+
+From OpenCode 2.7, the report also waits for background work the subagent has running (see
+[Limits](#limits)).
 
 Right after a wake, the result's `state` can still read `idle`, because the new run may not have
 started yet.
@@ -773,21 +778,21 @@ Options go in the object form of the plugin entry:
 }
 ```
 
-| Option                  | Default | Description                                                                                        |
-| ----------------------- | ------- | -------------------------------------------------------------------------------------------------- |
-| `confirmStop`           | `false` | Check the `subagent_stop` permission before stopping, once per kind of subagent                    |
-| `latch`                 | `true`  | Keep stopped subagents stopped until someone continues them. With `false`, a stop is one interrupt |
-| `latchTtlHours`         | `24`    | How long a stop is kept if nobody continues the subagent                                           |
-| `notifyChild`           | `true`  | Start the prompt that continues a stopped subagent with the stop reason                            |
-| `settleMs`              | `4000`  | How long each settle round waits for stopped subagents to go idle                                  |
-| `promptNotices`         | `true`  | Tell the parent when a subagent is waiting on a permission prompt or a question                    |
-| `promptNoticeSeconds`   | `60`    | How long a prompt stays open before the parent is told, from `0` to `3600`                         |
-| `stallNoticeMinutes`    | `10`    | How long a running subagent shows no progress before the parent is told, up to `1440`; `0` is off  |
-| `contextTools`          | `true`  | Offer the context tools and context notices. With `false`, the four options below have no effect   |
-| `contextNotices`        | `true`  | Report context usage after successful tools at each reached milestone                              |
-| `selfCompaction`        | `true`  | Offer `context_compact` while keeping the status and notes tools available                         |
-| `contextWarningPercent` | `50`    | Set the starting percentage for context notices                                                    |
-| `compactionBuffer`      | unset   | Mirror OpenCode's `compaction.buffer` for the automatic-compaction estimate                        |
+| Option                  | Default | Description                                                                                                                              |
+| ----------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `confirmStop`           | `false` | Check the `subagent_stop` permission before stopping, once per kind of subagent                                                          |
+| `latch`                 | `true`  | Keep stopped subagents stopped until someone continues them. With `false`, a stop only interrupts, and a subagent woken later runs again |
+| `latchTtlHours`         | `24`    | How long a stop is kept if nobody continues the subagent                                                                                 |
+| `notifyChild`           | `true`  | Start the prompt that continues a stopped subagent with the stop reason                                                                  |
+| `settleMs`              | `4000`  | How long each settle round waits for stopped subagents to go idle                                                                        |
+| `promptNotices`         | `true`  | Tell the parent when a subagent is waiting on a permission prompt or a question                                                          |
+| `promptNoticeSeconds`   | `60`    | How long a prompt stays open before the parent is told, from `0` to `3600`                                                               |
+| `stallNoticeMinutes`    | `10`    | How long a running subagent shows no progress before the parent is told, up to `1440`; `0` is off                                        |
+| `contextTools`          | `true`  | Offer the context tools and context notices. With `false`, the four options below have no effect                                         |
+| `contextNotices`        | `true`  | Report context usage after successful tools at each reached milestone                                                                    |
+| `selfCompaction`        | `true`  | Offer `context_compact` while keeping the status and notes tools available                                                               |
+| `contextWarningPercent` | `50`    | Set the starting percentage for context notices                                                                                          |
+| `compactionBuffer`      | unset   | Mirror OpenCode's `compaction.buffer` for the automatic-compaction estimate                                                              |
 
 The starting percentage must be above 0% and below 100%.
 
@@ -889,7 +894,7 @@ along with the model when that agent has one configured. `subagent_send` reaches
 subagents launched, switches nothing unless asked and can switch without a message.
 
 On OpenCode 2.3 and later the same call also reaches an idle subagent you launched. The message
-wakes it and starts a new run, whose reply reaches you as a subagent report when that run ends.
+wakes it and starts a new run, whose reply reaches you as a subagent report.
 You don't need to continue the subagent with `subagent`.
 
 ### Why does a stopped subagent start running again?
@@ -922,6 +927,19 @@ were called tasks and plugins use a different API.
   starts a run to read it. Such runs start when a stopped subagent's background shell or its own
   subagent finishes. A subagent stopped together with its own subagents usually gets one right
   after the stop, because their cancelled notices arrive while its own run winds down.
+- **An idle subagent may not have reported yet.** From OpenCode 2.7, a subagent that ends its run
+  while its background shell or its own subagent still works reports to its parent only after that
+  work ends. A shell started with `persistent: true` doesn't delay the report. The plugin shows the
+  waiting subagent as idle, and `all: true` skips it when only a shell is left. Stop it by session
+  ID in that case. The result says `already idle`, and once the shell finishes the parent gets a
+  cancelled notice instead of the answer the subagent had written.
+- **On OpenCode 2.7.0 a stop can hold back a report further up.** A subagent that is stopped while a
+  message or notice in its queue is still unread keeps that item. OpenCode 2.7.0 then holds the
+  report of the subagent above it. This mostly happens when a subagent sends its own subagent a
+  message and stops it before the message is read, or stops a running one that has running subagents
+  of its own. Continue the stopped subagent to release the report. OpenCode has
+  [fixed this](https://github.com/anomalyco/opencode/pull/77312) for releases after 2.7.0, except
+  for a message that a person queued.
 - **A woken run can still send one model request.** Only the copy of the plugin loaded for the
   subagent's own project can hold a run before its model request. That copy also lets the run go
   ahead when it has received no events since it loaded or since its event stream last reconnected,
@@ -942,9 +960,9 @@ were called tasks and plugins use a different API.
   message, the same as for the parent's.
 - **One stop covers at most 200 sessions and 8 levels.** A larger tree is refused before anything
   changes; stop its branches by session ID.
-- **`all: true` can report an idle subagent as `stopped`.** An idle subagent with running work below
-  it is included. Stopping that work sends it OpenCode's cancelled notice, which wakes it, and the
-  plugin then stops that new run.
+- **A stop can report an idle subagent as `stopped`.** `all: true` includes an idle subagent with
+  running work below it. Stopping that work sends it OpenCode's cancelled notice, which wakes it,
+  and the plugin then stops that new run. The same happens when you stop it by session ID.
 - **A stop can lose an answer that was just written.** If a subagent finishes in the same few
   milliseconds as the stop, OpenCode can record the run as cancelled even though the final reply
   was saved, and the parent never receives it.

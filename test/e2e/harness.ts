@@ -140,6 +140,25 @@ export function strandsPromptsDuringInterrupt(
   return atLeast(version, [2, 6, 5]);
 }
 
+/**
+ * Whether OpenCode `version` reports a subagent that finished its run to its parent only once the
+ * background work below it has ended too, as it does from 2.7.0
+ * (https://github.com/anomalyco/opencode/pull/75744).
+ */
+export function holdsReportsForBackgroundWork(
+  version: string | undefined,
+): boolean {
+  return atLeast(version, [2, 7, 0]);
+}
+
+/**
+ * Whether the built-in explore agent of OpenCode `version` may use `execute` by default, as it may
+ * from 2.7.0 (https://github.com/anomalyco/opencode/pull/77063).
+ */
+export function exploreMayExecute(version: string | undefined): boolean {
+  return atLeast(version, [2, 7, 0]);
+}
+
 export class ControlError extends Error {}
 
 /** Calls one control operation on a probe plugin instance. */

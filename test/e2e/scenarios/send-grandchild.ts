@@ -1,7 +1,9 @@
 // With `experimental.subagent_depth: 2`, the root parent sends to a grandchild launched by its
 // background child. The grandchild holds a shell; once the shell finishes, its next model request
 // carries the message from the root, `<parent-message from="<rootID>">`, and the grandchild's
-// completion notice goes to the child that launched it, not to the root.
+// completion notice goes to the child that launched it, not to the root. The root hears that the
+// child finished while the grandchild still runs, or, from OpenCode 2.7, only once the grandchild
+// has ended.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Effect, Stream } from "effect";
@@ -14,6 +16,8 @@ import {
   childOf,
   completionNotices,
   finishScenario,
+  holdsReportsForBackgroundWork,
+  hostVersion,
   instanceFor,
   notices,
   parentMessageText,
@@ -113,6 +117,9 @@ export default OpenCodeDriver.use(
       });
 
       const instance = yield* Effect.promise(() => instanceFor(dir, directory));
+      const reportHeld = holdsReportsForBackgroundWork(
+        yield* Effect.promise(() => hostVersion(instance)),
+      );
       const ctl = <T = unknown>(
         op: string,
         args: Record<string, unknown> = {},
@@ -131,11 +138,15 @@ export default OpenCodeDriver.use(
       const hold = yield* takeCall(shells, "g_hold");
       yield* hold.progress("holding\n");
       yield* Effect.promise(() =>
-        until(
-          "child's completion notice",
-          () => completionNotices(dir, parent, child)[0],
-        ),
+        waitEvent(dir, child, "session.execution.succeeded"),
       );
+      if (!reportHeld)
+        yield* Effect.promise(() =>
+          until(
+            "child's completion notice",
+            () => completionNotices(dir, parent, child)[0],
+          ),
+        );
       yield* Effect.sleep(300);
       yield* Effect.promise(async () => {
         await waitIdle(instance, child);
@@ -182,6 +193,10 @@ export default OpenCodeDriver.use(
       const expected = parentMessageText(parent, MESSAGE);
       const enqueued = notices(dir, grandchild).filter((n) => n.at >= sendAt);
       const rootNoticesAboutGc = completionNotices(dir, parent, grandchild);
+      const childReports = completionNotices(dir, parent, child);
+      const childReportsWhileHeld = childReports.filter(
+        (n) => n.at < releaseAt,
+      ).length;
 
       const evidence = {
         dir,
@@ -199,6 +214,10 @@ export default OpenCodeDriver.use(
         firstRequestAfterRelease: firstAfter.request.last,
         gcNotice: gcNotice.text,
         rootNoticesAboutGc: rootNoticesAboutGc.map((n) => n.metadata),
+        childReports: childReports.map((n) => ({
+          afterReleaseMs: n.at - releaseAt,
+          text: n.text,
+        })),
       };
 
       const checks = {
@@ -211,6 +230,9 @@ export default OpenCodeDriver.use(
         grandchildAnswered:
           typeof gcNotice.text === "string" && gcNotice.text.includes(ANSWER),
         rootGotNoGrandchildNotice: rootNoticesAboutGc.length === 0,
+        rootHeardFromChild: reportHeld
+          ? childReportsWhileHeld === 0 && childReports.length === 1
+          : childReportsWhileHeld === 1,
         probeNeverEnforced: readLog(dir).every((r) => r.kind !== "enforce"),
       };
 

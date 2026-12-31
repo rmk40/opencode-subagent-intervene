@@ -248,10 +248,31 @@ export async function stopSubagents(
     }
   };
 
-  for (const node of nodes) {
-    if (!live()) return cancelled("interrupt", node.id);
-    await interruptIfStillOurs(node);
-  }
+  // An interrupt also drops the wake of an unread notice, and from OpenCode 2.7 unread notices hold
+  // back reports up the tree. An idle session therefore goes before its subagents, whose cancelled
+  // notices then wake it. False when the call was cancelled partway.
+  const interruptAll = async (
+    targets: readonly Descendant[],
+  ): Promise<boolean> => {
+    const parentIDs = new Set(nodes.map((node) => node.parentID));
+    const observed = await deps.runState.observeAll(
+      targets.map((node) => node.id).filter((id) => parentIDs.has(id)),
+    );
+    const idle = (node: Descendant) => observed.get(node.id)?.state === "idle";
+    for (const node of [
+      ...targets.filter(idle).toSorted((a, b) => a.depth - b.depth),
+      ...postOrder(targets.filter((target) => !idle(target))),
+    ]) {
+      if (!live()) {
+        cancelled("interrupt", node.id);
+        return false;
+      }
+      await interruptIfStillOurs(node);
+    }
+    return true;
+  };
+
+  if (!(await interruptAll(nodes))) return undefined;
 
   for (let round = 0; round < SETTLE_ROUNDS; round++) {
     if (!live()) return cancelled("settle");
@@ -299,10 +320,7 @@ export async function stopSubagents(
     const freshOurs = fresh.filter(ours);
     nodes = [...nodes, ...freshOurs];
     if (freshOurs.length === 0 && busy.length === 0) break;
-    for (const node of postOrder([...freshOurs, ...busy])) {
-      if (!live()) return cancelled("interrupt", node.id);
-      await interruptIfStillOurs(node);
-    }
+    if (!(await interruptAll([...freshOurs, ...busy]))) return undefined;
   }
 
   if (!live()) return cancelled("classify");
